@@ -1,0 +1,12 @@
+# Herdr regenerates these during validation.
+gpui-kit.d.ts
+jsconfig.json
+*.error
+.DS_Store
+.worktrees/
+node_modules/
+.env*
+*.sqlite*
+*.db*
+*.jsonl
+backup-*/

@@ -1,0 +1,17 @@
+name: Mod tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  sessions:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: session-history
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y zsh sqlite3
+      - run: node --test tests/*.test.cjs
