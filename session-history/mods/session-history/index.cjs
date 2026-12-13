@@ -110,54 +110,29 @@ function agy() {
   return rows;
 }
 
-// Linked worktrees share a Git directory. Keep unrelated folders separate.
-function project(folder, cache) {
-  if (cache.has(folder)) return cache.get(folder);
-  const git = path.join(folder,".git");
-  let root;
-  try {
-    const info = fs.lstatSync(git);
-    if (info.isDirectory()) root = fs.realpathSync(git);
-    else if (info.isFile() && info.size < 4096) {
-      const ref = /^gitdir: (.+)$/.exec(fs.readFileSync(git,"utf8").trim());
-      if (ref) {
-        const dir = path.resolve(folder,ref[1]);
-        const common = path.join(dir,"commondir");
-        root = fs.realpathSync(fs.existsSync(common) ?
-          path.resolve(dir,fs.readFileSync(common,"utf8").trim()) : dir);
-      }
-    }
-  } catch { /* Folder may no longer exist. */ }
-  const parent = path.dirname(folder);
-  if (!root && parent !== folder) root = project(parent,cache);
-  cache.set(folder,root);
-  return root;
-}
-
-function history(folder) {
-  const cache = new Map();
+function history() {
   const rows = [], errors = [];
   for (const load of [claude,codex,agy]) {
     try {
       for (const r of load()) {
         if (uuid.test(r.id) && typeof r.cwd==="string" && path.isAbsolute(r.cwd))
-          rows.push({agent:r.agent,id:r.id,cwd:r.cwd,project:project(r.cwd,cache),model:clean(r.model),steps:r.step_count,time:r.time,title:clean(r.title)||r.id,preview:clean(r.preview)});
+          rows.push({agent:r.agent,id:r.id,cwd:r.cwd,model:clean(r.model),steps:r.step_count,time:r.time,title:clean(r.title)||r.id,preview:clean(r.preview)});
       }
     } catch { errors.push(load.name); }
   }
-  return {project:folder && path.isAbsolute(folder) ? project(folder,cache) : undefined,rows:rows.sort((a,b)=>b.time-a.time),errors};
+  return {rows:rows.sort((a,b)=>b.time-a.time),errors};
 }
-function scan(folder) {
+function scan() {
   let recovery = false;
   try {
     fs.accessSync(path.join(home,".local/bin/herdr-resume"),fs.constants.X_OK);
     recovery = true;
   } catch { /* Browsing does not require recovery hooks. */ }
-  console.log(JSON.stringify({...history(folder),recovery}));
+  console.log(JSON.stringify({...history(),recovery}));
 }
 if (require.main===module) {
   if (process.argv[2]==="record") {
     if (process.env.HC_TERMINAL_ID) record(process.argv[3], JSON.parse(fs.readFileSync(0,"utf8")), process.env.HC_TERMINAL_ID);
-  } else scan(process.argv[2]);
+  } else scan();
 }
 module.exports = {history,record};

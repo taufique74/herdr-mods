@@ -53,7 +53,7 @@ herdr-app do layout.show --id panel
 
 ## Browse a remote
 
-Open a Herdr space on the host first. The machine picker selects an existing space and changes the active context. **Workspace** matches its starting folder and descendants. **Project** matches Git worktrees sharing a common Git directory and otherwise uses Workspace. **All** includes the other indexed folders on that host. Search matches titles, previews, directories, IDs, agent names and models. The agent menu, sort order and collapsed folders affect which rows you see.
+Open a Herdr space on the host first. The machine picker selects an existing space and changes the active context. **Current folder** matches the focused terminal’s exact working directory. If Herdr has no live directory, the filter uses the space’s starting folder. **All** shows indexed sessions on the selected machine, including subfolders and other worktrees. Search matches titles, previews, directories, IDs, agent names and models. The agent menu, sort order and collapsed folders affect which rows you see.
 
 | Agent | History source | Resume command | Pane recovery |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ Open a Herdr space on the host first. The machine picker selects an existing spa
 
 Browsing requires no permanent remote installation. The desktop passes its scanner to the remote login shell through Herdr. Claude, Codex and Antigravity use Node 18+ there. SQLite reads use the sqlite3 CLI or built-in `node:sqlite` if the executable is absent. The scanner respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. No full-text index is built. Titles, paths, previews and IDs return to the desktop over the existing connection. Avoid logging scanner output.
 
-Remote OpenCode can run without Node. The scanner looks on PATH and in `~/.opencode/bin`. It queries the login directory, space folders and live pane directories, deduplicates IDs and reads up to 10,000 top-level sessions per project. OpenCode may start its own background service. Open a space in a missing project and refresh. OpenCode rows use folder matching when Git metadata is unavailable.
+Remote OpenCode can run without Node. The scanner looks on PATH and in `~/.opencode/bin`. It queries the login directory, space folders and live pane directories, deduplicates IDs and reads up to 10,000 top-level sessions per project. OpenCode may start its own background service. Open a space in a missing project and refresh.
 
 ## Recover a pane after a reboot
 

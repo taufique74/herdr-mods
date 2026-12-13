@@ -72,11 +72,22 @@ function resumeArgs(row) {
   return [row.agent, row.agent === "claude" ? "--resume" : row.agent === "agy" ? "--conversation" : "resume", row.id];
 }
 
+function activePane(space) {
+  const tab = space?.tabs?.find(t => t.active);
+  if (!tab) return;
+  const candidates = panes().filter(p => p.tab === tab.id);
+  return candidates.length === 1 ? candidates[0] : candidates.find(p => p.focused);
+}
+
+function cleanFolder(folder) {
+  return folder ? folder.replace(/\/+$/, "") || "/" : "";
+}
+
 export default class History extends View {
   init(_props, cx) {
     this.rows = [];
     this.collapsed = new Set();
-    this.scope = "Workspace";
+    this.scope = "Current folder";
     this.limit = 50;
     this.input = InputState.new({ placeholder: "Search sessions, folders or IDs…" });
     this.input.on("change", (_e, cx) => { this.limit = 50; this.collapsed.clear(); cx.notify(); });
@@ -104,15 +115,14 @@ export default class History extends View {
           const dirs = new Set([folder,".",...hosts.map(s=>s.folder)]);
           if (tabs.size) for (const p of panes()) if (tabs.has(p.tab) && p.cwd) dirs.add(p.cwd);
           result = await exec("sh", ["-lc", remoteScan, "history",
-            source + "\nscan(process.argv[1]);",...Array.from(dirs).filter(d=>typeof d==="string")], {on:machine});
+            source + "\nscan();",...Array.from(dirs).filter(d=>typeof d==="string")], {on:machine});
         } else {
-          result = await exec("node", [scanner,folder]);
+          result = await exec("node", [scanner]);
         }
         if (generation !== this.generation) return;
         if (result.code) throw new Error("Scan failed");
-        const {rows, errors, project, recovery} = decodeScan(result.stdout);
+        const {rows, errors, recovery} = decodeScan(result.stdout);
         this.ready = !!recovery;
-        this.project = project;
         this.updated = Date.now();
         this.rows = rows.map(r => ({...r,machine}));
         this.error = errors.length ? "Couldn’t read " + errors.join(", ") : "";
@@ -127,13 +137,9 @@ export default class History extends View {
   }
 
   filtered() {
-    const space = spaces().find(s => s.active);
-    const folder = space?.folder?.replace(/\/+$/, "");
     const q = this.input.value().trim().toLowerCase();
     const matches = this.rows.filter(r => {
-      const workspace = !folder || r.cwd === folder || r.cwd.startsWith(folder + "/");
-      const inScope = this.scope === "All" || (this.scope === "Project" && this.project
-        ? r.project === this.project : workspace);
+      const inScope = this.scope === "All" || (!!this.folder && cleanFolder(r.cwd) === this.folder);
       return inScope && (!this.agent || this.agent === r.agent) &&
         [r.title,r.preview,r.cwd,r.id,r.agent,labels[r.agent],r.model].join(" ").toLowerCase().includes(q);
     });
@@ -155,10 +161,7 @@ export default class History extends View {
   recoveryTarget() {
     const space = spaces().find(s => s.active);
     if (!space) return;
-    const tab = space.tabs.find(t => t.active);
-    if (!tab) return;
-    const candidates = panes().filter(p => p.tab === tab.id);
-    const pane = candidates.length === 1 ? candidates[0] : candidates.find(p => p.focused);
+    const pane = activePane(space);
     const prefix = space.machine ? space.machine + "/" : "";
     if (!pane?.program?.shell || pane.status || !pane.terminal?.startsWith(prefix)) return;
     if (/^t[\da-z]+$/i.test(pane.terminal.slice(prefix.length))) return pane.terminal;
@@ -183,10 +186,11 @@ export default class History extends View {
     const space = spaces().find(s => s.active);
     const root = v_flex().size_full().min_w(0).bg(t.chrome).text_color(t.foreground).text_size(13);
     const machine = space?.machine ?? null;
-    if (machine !== this.machine || space?.id !== this.spaceId || space?.folder !== this.folder) {
+    const folder = cleanFolder(activePane(space)?.cwd || space?.folder);
+    if (machine !== this.machine || space?.id !== this.spaceId || folder !== this.folder) {
       this.spaceId = space?.id;
-      this.folder = space?.folder;
-      this.project = this.updated = this.expanded = this.menu = null;
+      this.folder = folder;
+      this.updated = this.expanded = this.menu = null;
       this.collapsed.clear();
       this.ready = false;
       this.machine = machine;
@@ -266,7 +270,7 @@ export default class History extends View {
           cx.notify();
         })
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(550)
-          .child(folder === space.folder ? space.name || folder : folder))
+          .child(folder))
         .child(div().text_size(11).text_color(t.muted).child(count + (closed ? "  ›" : "  ⌄"))));
       if (!closed) list.push(...groups.get(folder).map(item));
     }
@@ -285,7 +289,7 @@ export default class History extends View {
         .map(a=>button(labels[a] || "Any",change(()=>{ this.agent = a; }),a===(this.agent||""),"agent-"+a)))))
       .when(!!target, el => el.child(button(this.sending ? "Restoring…" : "Restore pane · "+target,
         (_e,cx) => this.restore(target,cx),true)))
-      .child(h_flex().gap(2).children(["Workspace","Project","All"].map(scope =>
+      .child(h_flex().gap(2).children(["Current folder","All"].map(scope =>
         button(scope,change(()=>{ this.scope = scope; }),this.scope===scope).flex_1())))
       .child(h_flex().h(34).rounded(6).px(9).items_center().bg(t.raised)
         .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))

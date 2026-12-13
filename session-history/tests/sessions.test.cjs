@@ -55,7 +55,7 @@ test("history reads titles, recency and previews across partial transcripts",()=
   assert.equal(rows[0].preview,"result");
 });
 
-test("workspace boundaries, search, exact argv and remote guard",()=>{
+test("exact folder boundaries, search, exact argv and remote guard",()=>{
   const source = fs.readFileSync(path.join(__dirname,"../mods/session-history/main.js"),"utf8")
     .replace(/^import .*$/gm,"").replace("export default class History","return class History");
   const space = {active:true,id:"s",folder:"/repo"};
@@ -63,7 +63,10 @@ test("workspace boundaries, search, exact argv and remote guard",()=>{
   const History = Function("View","spaces","run",source)(class {},()=>[space],(...args)=>calls.push(args));
   const view = new History();
   view.rows = [{id:first,agent:"claude",cwd:"/repo/sub",preview:"test"},{id:second,agent:"codex",cwd:"/repo2"}];
+  view.folder = "/repo";
   view.input = {value:()=>""};
+  assert.deepEqual(view.filtered(),[]);
+  view.folder = "/repo/sub";
   assert.deepEqual(view.filtered(),[view.rows[0]]);
   view.scope = "All";
   view.input.value = ()=>"CODEX";
@@ -146,22 +149,17 @@ test("arbitrary machine names, local terminals and lookalike remote names",()=>{
   }
 });
 
-test("project scope recognizes Git worktrees and Antigravity steps",()=>{
-  const repo = path.join(tmp,"repo");
+test("Antigravity reports the original folder and steps",()=>{
   const other = path.join(tmp,"worktree");
-  write("repo/.git/worktrees/example/commondir","../..\n");
-  write("worktree/.git","gitdir: ../repo/.git/worktrees/example\n");
   const db = path.join(tmp,".gemini/antigravity-cli/conversation_summaries.db");
   fs.mkdirSync(path.dirname(db),{recursive:true});
   execFileSync("sqlite3",[db,`create table conversation_summaries as select
     '${first}' conversation_id, 'Notes' title, 'Agent preview' preview,
     '["file://${other}"]' workspace_uris, 8 step_count, '2026-12-01' last_modified_time,
     '' parent_conversation_id`]);
-  const {rows,project,errors} = history(repo);
+  const {rows,errors} = history();
   assert.deepEqual(errors,[]);
-  assert.equal(project,fs.realpathSync(repo+"/.git"));
   const row = rows.find(r=>r.agent==="agy");
-  assert.equal(row.project,project);
   assert.equal(row.steps,8);
   assert.equal(row.cwd,other);
 });
@@ -169,8 +167,9 @@ test("project scope recognizes Git worktrees and Antigravity steps",()=>{
 test("sidebar controls filter, group, copy, resume, and switch machines",()=>{
   const source = fs.readFileSync(path.join(__dirname,"../mods/session-history/main.js"),"utf8")
     .replace(/^import .*$/gm,"").replace("export default class History","return class History");
-  const space = {id:"s",active:true,folder:"/repo",machine:null,tabs:[]};
+  const space = {id:"s",active:true,folder:"/starting",machine:null,tabs:[{id:"tab",active:true}]};
   const remote = {id:"lab/s",machine:"lab"};
+  const split = [{tab:"tab",focused:true,cwd:"/repo/"},{tab:"tab",focused:false,cwd:"/branch"}];
   const calls = [], clicks = new Map();
   const cx = {notify(){},write_to_clipboard:text=>calls.push(text)};
   const element = ()=>{
@@ -184,15 +183,23 @@ test("sidebar controls filter, group, copy, resume, and switch machines",()=>{
     return proxy;
   };
   const History = Function("View","spaces","panes","run","checking","theme","InputState","Input","div","h_flex","v_flex",source)(
-    class {},()=>[space,remote],()=>[],(...args)=>calls.push(args),()=>true,()=>({}),
+    class {},()=>[space,remote],()=>split,(...args)=>calls.push(args),()=>true,()=>({}),
     {new:()=>({on(){},value:()=>""})},{new:element},element,element,element);
   const view = new History();
   view.init({},cx);
   view.render(cx);
-  view.project = "common";
+  assert.equal(view.folder,"/repo");
+  assert.ok(!clicks.has("Project") && !clicks.has("Workspace"));
+  split.reverse();
+  split[0].focused = true;
+  split[1].focused = false;
+  view.render(cx);
+  assert.equal(view.folder,"/branch");
+  split[0].cwd = "/repo";
+  view.render(cx);
   view.rows = [
-    {id:first,agent:"codex",cwd:"/repo",project:"common",title:"Main",preview:"result",time:30},
-    {id:second,agent:"agy",cwd:"/branch",project:"common",title:"Linked",time:20},
+    {id:first,agent:"codex",cwd:"/repo",title:"Main",preview:"result",time:30},
+    {id:second,agent:"agy",cwd:"/branch",title:"Linked",time:20},
     {id:second,agent:"claude",cwd:"/other",title:"Other",time:10}
   ];
   function click(id) {
@@ -202,10 +209,11 @@ test("sidebar controls filter, group, copy, resume, and switch machines",()=>{
     clicks.get(id)({},cx);
   }
   assert.equal(view.visible().length,1);
-  click("Project");
-  assert.equal(view.visible().length,2);
+  click("All");
+  assert.equal(view.visible().length,3);
   click("folder-/repo");
   assert.equal(view.visible()[0].agent,"agy");
+  click("Current folder");
   click("All");
   click("Last updated ↓");
   assert.equal(view.visible()[0].agent,"claude");
