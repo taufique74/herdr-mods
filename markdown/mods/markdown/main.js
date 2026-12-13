@@ -111,6 +111,19 @@ export default class Markdown extends View {
     });
   }
 
+  copyPath(cx) {
+    if (!this.file) return;
+    cx.write_to_clipboard(this.file);
+    const token = {};
+    this.copied = token;
+    cx.notify();
+    cx.timer.after(1600, (cx) => {
+      if (this.copied !== token) return;
+      this.copied = null;
+      cx.notify();
+    });
+  }
+
   render(cx) {
     const t = theme();
     const dirty = this.dirty();
@@ -154,8 +167,20 @@ export default class Markdown extends View {
           .min_w(0)
           .truncate()
           .px(8)
-          .text_color(t.muted)
-          .child((this.machine || "This computer") + "   " + (this.file || "")),
+          .text_color(this.copied ? t.foreground : t.muted)
+          .when(!!this.file, (el) =>
+            el
+              .id("markdown-path")
+              .cursor_pointer()
+              .tooltip("Copy full path")
+              .hover((s) => s.text_color(t.foreground))
+              .on_click((_event, cx) => this.copyPath(cx)),
+          )
+          .child(
+            this.copied
+              ? "✓ Path copied"
+              : (this.machine || "This computer") + "   " + (this.file || ""),
+          ),
       )
       .child(
         div()

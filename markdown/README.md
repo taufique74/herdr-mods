@@ -6,6 +6,8 @@ Choose **Edit** for Markdown source or **Split** to see the preview change as yo
 
 **Reload** reads the latest version. If you have edits, it takes a second click to discard them. If another writer changed the file, copy your draft before reloading and merge manually. After a dropped connection, check the file before retrying a save.
 
+Click the toolbar path to copy the full path to your Mac clipboard. A checkmark and **Path copied** appear briefly. For remote files, the clipboard contains the path on that machine without the machine name.
+
 ## Install on the Mac
 
 Use a personal Mars Corp layout, Herdr Desktop with terminal link handlers (tested on 0.1.21) and Node 22. From the repository root run

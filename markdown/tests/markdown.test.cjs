@@ -66,6 +66,29 @@ test("opens the clicked machine and folder, including line numbers and remote ho
   assert.equal(calls[3][1].props.path, "/local/doc.md");
 });
 
+test("copy uses the full path without the machine label and resets feedback on repeat clicks", () => {
+  const Markdown = load("main.js", { View: class {} }, "Markdown");
+  const view = new Markdown();
+  const clipboard = [];
+  const timers = [];
+  const cx = {
+    write_to_clipboard: (text) => clipboard.push(text),
+    timer: { after: (_ms, fn) => timers.push(fn) },
+    notify() {},
+  };
+  view.copyPath(cx);
+  assert.equal(timers.length, 0);
+  view.machine = "server";
+  view.file = "/home/user/long folder/notes and plans.md";
+  view.copyPath(cx);
+  view.copyPath(cx);
+  assert.deepEqual(clipboard, [view.file, view.file]);
+  timers[0](cx);
+  assert.ok(view.copied);
+  timers[1](cx);
+  assert.equal(view.copied, null);
+});
+
 test("saving preserves edits made during a write, conflicts and cancelled reloads", async () => {
   let value = "",
     pending,
