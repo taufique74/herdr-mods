@@ -1,12 +1,14 @@
 # Session History
 
-Open **Sessions** beside **Files** and **Changes** in Mars Corp. Select a machine, choose **All** and refresh to see its indexed conversations. Clicking a title or preview opens a new tab in the saved directory with the exact session ID. Press Enter to open the first visible result. Expand a row to see its ID, directory and **Copy command**.
+Open **Sessions** beside **Files** and **Changes** in Herdr + Transfers. Select a machine, choose **All** and refresh to see its indexed conversations. Clicking a title or preview opens a new tab in the saved directory with the exact session ID. Press Enter to open the first visible result. Expand a row to see its ID, directory and **Copy command**.
 
 ## Install on the desktop
 
 Use the default Herdr Desktop configuration directory on macOS. The reference setup used Herdr Desktop 0.1.21 and Core 0.1.23. Install Node 22.13 or newer, sqlite3 with JSON support and zsh for the full test suite. Install each agent CLI where its conversations live. No npm install is needed.
 
-### Prepare Mars Corp
+Install [Herdr + Transfers](../file-transfer/README.md) before running the commands below. The panel is already in the layout. Continue here to set up local session recovery.
+
+### Legacy Mars Corp setup
 
 If Mars Corp is already installed, go to the dry run. For a fresh installation, launch Herdr once and read its generated guide in `~/.config/herdr-app/AGENTS.md`. Obtain the matching [base layout](NOTICE.md) outside this checkout.
 
@@ -28,7 +30,7 @@ for mod in "$base/mars/mods/"*; do
 done
 ```
 
-Resolve any failed checks before continuing. Select Mars Corp in Settings → Look.
+Resolve any failed checks before continuing. Select your layout in Settings → Look.
 
 ### Preview and apply
 
@@ -44,7 +46,7 @@ herdr-app status
 
 Review the first preview. The installer checks the layout and tabs against the supported base or the integrated version, validates both mods with Herdr, backs up existing files, then installs the panel and local recovery hooks. The second preview should list no files. If a different Mars Corp version or local edit blocks installation, compare those two files with the pinned base. Port the integration changes and update the installer’s compatibility check in a worktree. Preserve local customizations.
 
-Herdr reloads these files live. To show the panel from a terminal while Mars Corp is active, run
+Herdr reloads these files live. To show the panel from a terminal while your layout is active, run
 
 ```sh
 herdr-app do layout.select --stack panel-body --child sessions
@@ -97,7 +99,7 @@ If the terminal comes back as a shell, preview its saved command with `~/.local/
 
 ## Files and rollback
 
-The desktop changes the Mars Corp layout, tabs entry point, session-history mod and a source line in `~/.zshrc`. Each recovery installation writes `~/.local/bin/herdr-resume`, `~/.local/share/herdr-history/{index.cjs,recovery.cjs}` and hook entries in `~/.codex/hooks.json`, `~/.claude/settings.json` and `~/.gemini/config/hooks.json`. The generated commands reference the Node executable used at install time. Review hooks after changing Node installations.
+On Herdr + Transfers, the desktop installer updates the session-history mod and a source line in `~/.zshrc`. Each recovery installation writes `~/.local/bin/herdr-resume`, `~/.local/share/herdr-history/{index.cjs,recovery.cjs}` and hook entries in `~/.codex/hooks.json`, `~/.claude/settings.json` and `~/.gemini/config/hooks.json`. The generated commands reference the Node executable used at install time. Review hooks after changing Node installations.
 
 Desktop backups live in `~/.local/state/herdr-history/backup-*`. Remote backups live in `~/.local/share/herdr-history/backup-*`. They preserve home-relative paths for files that already existed. Backups can contain sensitive configuration. Per-terminal records under `~/.local/state/herdr-history/` contain the agent, ID and working directory. Treat them as private.
 

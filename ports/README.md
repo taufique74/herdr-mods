@@ -4,9 +4,9 @@ Open **Ports** beside **Sessions** in Herdr Desktop. Pick the machine running yo
 
 ## Install on a Mac
 
-You need access to this repository and the Mars Corp base, a logged-in macOS desktop, Node 22.13+, OpenSSH and Herdr. Tested with Desktop 0.1.21 and Core 0.1.23. Use the default configuration path. Set up each machine in Herdr with an SSH target that works without prompts. The service uses your Mac SSH configuration and known hosts. Custom command transports and interactive logins are unsupported.
+You need access to this repository, a logged-in macOS desktop, Node 22.13+, OpenSSH and Herdr. Tested with Desktop 0.1.21 and Core 0.1.23. Use the default configuration path. Set up each machine in Herdr with an SSH target that works without prompts. The service uses your Mac SSH configuration and known hosts. Custom command transports and interactive logins are unsupported.
 
-1. Clone with `gh repo clone taufique74/herdr-mods`. Follow the [Session History installation](../session-history/README.md#install-on-the-desktop), including the pinned Mars Corp base. Review its local shell and agent hook changes. Ports shares that layout and tab bar.
+1. Clone with `gh repo clone taufique74/herdr-mods`. Install [Herdr + Transfers](../file-transfer/README.md). Ports is already in that layout. Use the steps below to set up the Mac service.
 2. From the repository root, check the machine names and preview the install.
 
    ```sh
@@ -21,7 +21,7 @@ You need access to this repository and the Mars Corp base, a logged-in macOS des
 
 3. Put `~/.local/bin` on PATH. Open **Ports** or run `~/.local/bin/herdr-ports list --json`. Allow a moment for the login service to start. The second dry run should be empty.
 
-The installer checks for local edits, backs up changed files under `~/.local/state/herdr-history/backup-*` and updates the Mars Corp layout and tabs-plus mod. It installs `~/.config/herdr-app/mods/ports`, `~/.local/bin/herdr-ports` and `~/Library/LaunchAgents/local.herdr.ports.plist`. The service stores its socket, permissions, instruction queue and installation hashes under `~/.local/state/herdr-ports`. Reinstalling a changed service closes existing tunnels.
+The installer checks for local edits, backs up changed files under `~/.local/state/herdr-history/backup-*`. It installs `~/.config/herdr-app/mods/ports`, `~/.local/bin/herdr-ports` and `~/Library/LaunchAgents/local.herdr.ports.plist`. The service stores its socket, permissions, instruction queue and installation hashes under `~/.local/state/herdr-ports`. Reinstalling a changed service closes existing tunnels.
 
 ## Mac CLI
 

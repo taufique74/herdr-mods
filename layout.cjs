@@ -13,7 +13,7 @@ function addNames(layout) {
   const work = layout.children.find(
     (c) => c.id === "work" && c.type === "column",
   );
-  if (!work) throw Error("Missing Mars Corp work column");
+  if (!work) throw Error("Missing work column");
   const block = {
     id: "auto-name",
     type: "block",
@@ -36,4 +36,9 @@ function addNames(layout) {
   layout.options.auto_name = option;
   if (!existing) work.children.push(block);
 }
-module.exports = { addNames, preserveHandlers };
+function activeCustomLayout(app) {
+  const { existsSync } = require("node:fs");
+  const { join } = require("node:path");
+  return existsSync(join(app, "layouts/herdr-files.json")) ? "layouts/herdr-files.json" : "layouts/mars-corp.json";
+}
+module.exports = { addNames, preserveHandlers, activeCustomLayout };

@@ -1,6 +1,6 @@
 # Instructions for Herdr agents
 
-Use this repository for all future custom Herdr Desktop mods. The installed files under `~/.config/herdr-app` are deployment targets. Make edits in this repo and install from the worktree. The separate Mars Corp repository supplies the base layout.
+Use this repository for all future custom Herdr Desktop mods. The installed files under `~/.config/herdr-app` are deployment targets. Make edits in this repo and install from the worktree. The File Transfers installer uses the shipped Herdr layout and Files mod as its base.
 
 ## Before editing
 
@@ -18,7 +18,7 @@ Use this repository for all future custom Herdr Desktop mods. The installed file
 ## Build a feature
 
 - Use `<feature>/mods/<mod-id>/main.js`, `mod.json`, and any icons. Keep related layout changes, helpers, tests and a README under the same feature directory. Register the feature in the root README.
-- Copy a shipped mod under a new name before changing it. Preserve its provenance and license. Use a custom layout. For a new sidebar tab, follow the panel stack and button in [Session History](session-history/README.md#how-to-rebuild-the-sidebar). If two features edit one host file, merge their changes and test installing both in either order. Never replace another mod's controls.
+- Copy a shipped mod under a new name before changing it. Preserve its provenance and license. Use a custom layout. For a new sidebar panel, use the panel stack and tabs in file-transfer/native.cjs. If two features edit one host file, merge their changes and test installing both in either order. Never replace another mod's controls.
 - Use GPUI views for rendering. Node APIs belong in a separate helper. Guard side effects during `checking()`. Run async work via `cx.spawn` and notify after changes. Discard stale results after a space switch.
 - Use the selected space's machine for remote operations. Pass data as separate arguments. Check the target again before launching a command. Avoid hardcoded hosts, account names and home directories. Keep hooks optional for browsing.
 - Include an installer that previews changes, refuses unexpected local edits, backs up changed files and can run twice. Document all writes, prerequisites, permissions, remote effects, failure modes and rollback. Avoid committing generated SDK files, backups, transcripts, credentials, screenshots of real chats or private machine configuration.

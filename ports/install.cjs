@@ -29,7 +29,8 @@ function plan() {
       throw Error("Unexpected local edits or incompatible version in " + file);
     files.set(file, body);
   }
-  for (const f of ["layouts/mars-corp.json", "mods/tabs-plus/main.js"]) {
+  const legacy = require("../layout.cjs").activeCustomLayout(app) === "layouts/mars-corp.json";
+  for (const f of legacy ? ["layouts/mars-corp.json", "mods/tabs-plus/main.js"] : []) {
     const base = read(path.join(__dirname, "../session-history", f));
     const file = path.join(app, f);
     if (!read(file)) throw Error("Install Session History first");
