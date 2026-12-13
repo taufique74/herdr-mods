@@ -33,7 +33,8 @@ function plan() {
     const base = read(path.join(__dirname, "../session-history", f));
     const file = path.join(app, f);
     if (!read(file)) throw Error("Install Session History first");
-    add(file, withPorts(f, base), base);
+    const template = require("../layout.cjs").preserveHandlers(f,read(file),base);
+    add(file, withPorts(f, template), template);
   }
   for (const f of ["main.js", "mod.json", "instruct.sh"])
     add(
