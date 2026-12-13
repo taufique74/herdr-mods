@@ -13,7 +13,16 @@ if (Number(process.versions.node.split(".")[0]) < 18) throw new Error("Node 18+ 
 console.log(install(...${JSON.stringify(files)}));
 `;
   run("hc",["exec","--on",machine,"-i","--","sh","-lc",
-    'set -e; command -v node; command -v sqlite3 || echo "Install sqlite3 for Codex and Antigravity history"; node -'],
+    `set -e
+if ! command -v node >/dev/null 2>&1; then
+  for runtime in "$HOME"/.nvm/versions/node/v*/bin/node; do
+    [ -x "$runtime" ] || continue
+    "$runtime" -e 'process.exit(parseInt(process.versions.node)<18?1:0)' || continue
+    PATH="$(dirname "$runtime"):$PATH"
+  done
+fi
+command -v node || { echo "Node 18+ required" >&2; exit 1; }
+node -`],
     {input,stdio:["pipe","inherit","inherit"]});
 }
 

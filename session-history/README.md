@@ -102,3 +102,15 @@ The desktop changes the Mars Corp layout, tabs entry point, session-history mod 
 Desktop backups live in `~/.local/state/herdr-history/backup-*`. Remote backups live in `~/.local/share/herdr-history/backup-*`. They preserve home-relative paths for files that already existed. Backups can contain sensitive configuration. Per-terminal records under `~/.local/state/herdr-history/` contain the agent, ID and working directory. Treat them as private.
 
 To roll back, compare the backups from the relevant install with the current files. Restore the original layout and tabs first. Remove the added zsh source line and the commands referencing this helper from the Claude and Codex hooks. Remove the Antigravity `herdr-history` entry. Preserve later edits and unrelated hooks. Remove only files created by this installation once nothing references them. Repeat on any opted-in remote, then open a fresh shell. Leave agent history databases and transcripts intact.
+
+### Linux recovery checks
+
+The scanner and installer look under `~/.nvm/versions/node` when the login shell has no Node on PATH. Reinstall the hooks if you remove the Node version they use. For Linux agents that redirect stdout or restrict access to process links, the hook reads the controlling terminal from `/proc/<pid>/stat` and falls back to the hook's working directory.
+
+After resuming each agent, check its saved command from a separate Mac shell. Substitute the correct machine and terminal ID from `hc ls`.
+
+```sh
+hc exec --on my-host 'HC_TERMINAL_ID=t11 ~/.local/bin/herdr-resume --show'
+```
+
+A saved command verifies manual recovery. Check that the terminal also has keep enabled with `hc get my-host/t11`. Review new hooks in the agent if requested. Never share the OSC token or the full Core state file.

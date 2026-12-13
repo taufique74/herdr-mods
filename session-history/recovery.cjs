@@ -34,8 +34,23 @@ function linuxProcess(pid,proc) {
   return {
     args: fs.readFileSync(dir+"/cmdline","utf8").split("\0").filter(Boolean),
     get parent() { return Number(fs.readFileSync(dir+"/status","utf8").match(/^PPid:\s+(\d+)/m)?.[1]); },
-    get tty() { return fs.readlinkSync(dir+"/fd/1"); },
-    get cwd() { return fs.readlinkSync(dir+"/cwd"); }
+    get tty() {
+      // Codex restricts /proc links and agy redirects stdout to a log.
+      try {
+        const out = fs.readlinkSync(dir+"/fd/1");
+        if (/^\/dev\/pts\/\d+$/.test(out)) return out;
+      } catch { /* Try the controlling terminal below. */ }
+      const stat = fs.readFileSync(dir+"/stat","utf8");
+      const device = Number(stat.slice(stat.lastIndexOf(")")+2).split(" ")[4]);
+      const major = (device >>> 8) & 4095;
+      if (major !== 136) return;
+      const minor = (device & 255) | ((device >>> 12) & 0xfff00);
+      return "/dev/pts/"+minor;
+    },
+    get cwd() {
+      try { return fs.readlinkSync(dir+"/cwd"); }
+      catch { return process.cwd(); }
+    }
   };
 }
 

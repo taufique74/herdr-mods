@@ -132,3 +132,33 @@ test("upgrade replaces old helper commands without duplicating entries",()=>{
   const previous = JSON.parse(current.replaceAll("recovery.cjs","dlbox-resume.cjs"));
   assert.equal(JSON.stringify(hooks("claude",previous,"/bin/node")),current);
 });
+
+test("Linux controlling PTY survives protected Codex links and redirected agy output",()=>{
+  for (const [pid,agent] of [[301,"codex"],[302,"agy"]]) {
+    const dir=tmp+"/"+pid;
+    fs.mkdirSync(dir+"/fd",{recursive:true});
+    fs.writeFileSync(dir+"/cmdline",agent+"\0");
+    if(agent==="agy") fs.symlinkSync("/tmp/agent.log",dir+"/fd/1");
+    fs.writeFileSync(dir+"/stat",pid+" (agent) S 10 20 30 34818 20");
+    assert.deepEqual(owner(agent,pid,tmp),{pid,tty:"/dev/pts/2",cwd:process.cwd()});
+    fs.writeFileSync(dir+"/stat",pid+" (agent) S 10 20 30 0 20");
+    assert.equal(owner(agent,pid,tmp),undefined);
+  }
+});
+
+test("remote installer and scanner find NVM without an interactive profile",()=>{
+  const {installMachine}=require("../install-machine.cjs");
+  const {execFileSync}=require("node:child_process");
+  const root=tmp+"/nvm", bin=root+"/.nvm/versions/node/v22.13.0/bin";
+  fs.mkdirSync(bin,{recursive:true});
+  fs.mkdirSync(root+"/tools");
+  fs.symlinkSync(process.execPath,bin+"/node");
+  fs.symlinkSync("/usr/bin/dirname",root+"/tools/dirname");
+  const options={env:{HOME:root,PATH:root+"/tools"},encoding:"utf8"};
+  installMachine("lab",(_,args,opts)=>{
+    assert.match(execFileSync("/bin/sh",["-c",args.at(-1)],{...options,input:opts.input}),/changed: 6/);
+  });
+  const view=fs.readFileSync(path.join(__dirname,"../mods/session-history/main.js"),"utf8");
+  const script=view.split('const remoteScan = String.raw`')[1].split('`')[0];
+  assert.equal(execFileSync("/bin/sh",["-c",script,"history","console.log(process.argv[1])","/repo"],options),"/repo\n");
+});

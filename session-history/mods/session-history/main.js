@@ -13,6 +13,13 @@ function age(time) {
 // OpenCode lists one project per invocation. Include live terminal folders since
 // a space can start at home and its terminals can change directories.
 const remoteScan = String.raw`
+if ! command -v node >/dev/null 2>&1; then
+  for runtime in "$HOME"/.nvm/versions/node/v*/bin/node; do
+    [ -x "$runtime" ] || continue
+    "$runtime" -e 'process.exit(parseInt(process.versions.node)<18?1:0)' || continue
+    PATH="$(dirname "$runtime"):$PATH"
+  done
+fi
 if command -v node >/dev/null 2>&1; then
   node -e "$1" -- "$2" || exit 1
 else
