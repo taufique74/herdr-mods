@@ -13,6 +13,7 @@ function plan() {
     const target = path.join(app,f);
     const current = read(target);
     const updated = read(path.join(__dirname,f));
+    if(current.trim()===require("../ports/panel.cjs").withPorts(f,updated).trim()) continue;
     const old = f.endsWith(".js") ? updated.replace(/^ +\.child\(panelButton\("sessions".*\n/m,"")
       .replace('[...(shared("workspace.panels") ?? ["files", "changes"]), "sessions"]','shared("workspace.panels") ?? ["files", "changes"]')
       : json(removeSession(JSON.parse(updated)));

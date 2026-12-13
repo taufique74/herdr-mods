@@ -29,3 +29,7 @@ Use this repository for all future custom Herdr Desktop mods. The installed file
 2. Run the feature tests, `git diff --check`, and `herdr-app check` on every changed mod. The native checker only exercises the initial render. Verify the installed feature in the actual layout when authorized. Check `herdr-app status` for errors. Keep screenshots private.
 3. For Session History run the [verification checklist](session-history/README.md#verification) and record which live paths you exercised. Never reboot a host, launch a user's conversation or install remote hooks as a test without authorization.
 4. Use scoped conventional commits such as `feat(sessions): add an agent filter`. Check `git log --stat -1`. Keep the feature README and the root catalog current.
+
+## Ports
+
+Read [the Ports guide](ports/README.md) before changing the Mac service or agent instructions. For a user-facing remote web server, use the Mac CLI or request a tunnel from its remote Herdr terminal. Verify the returned address before sharing it. Use synthetic machines in tests. Preserve the shared Sessions and Ports controls and test both installers. Never enable requests on a new machine without the owner's authorization.
