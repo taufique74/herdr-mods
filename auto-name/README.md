@@ -6,7 +6,7 @@ The mod also picks up running agents when you install it or reconnect. It leaves
 
 ## Install
 
-Use the [Session History setup](../session-history/README.md) for Mars Corp. On the desktop, run these commands from the repository root.
+Install [Herdr + Transfers](../file-transfer/README.md) first. On the desktop, run these commands from the repository root.
 
 ```sh
 node --test auto-name/tests/*.test.cjs
@@ -14,7 +14,7 @@ node auto-name/install.cjs --dry-run
 node auto-name/install.cjs
 ```
 
-The installer checks the mod with Herdr Desktop, copies it to `~/.config/herdr-app/mods/auto-name`, adds a one-pixel block under the Mars Corp status bar and registers a switch under **Settings → Look → Mars Corp**. It records hashes in `~/.local/state/herdr-auto-name/install.json` and backs up replaced files under `~/.local/state/herdr-history/backup-*`. A repeat dry run should print no paths. Tested with Herdr Desktop 0.1.21 and Core 0.1.23 on macOS.
+The installer checks the mod with Herdr Desktop, copies it to `~/.config/herdr-app/mods/auto-name`, ensures the layout includes its background block and a switch under **Settings → Look → Herdr + Transfers**. It records hashes in `~/.local/state/herdr-auto-name/install.json` and backs up replaced files under `~/.local/state/herdr-history/backup-*`. A repeat dry run should print no paths. Tested with Herdr Desktop 0.1.21 and Core 0.1.23 on macOS.
 
 ## Title sources
 
@@ -22,7 +22,7 @@ The installer checks the mod with Herdr Desktop, copies it to `~/.config/herdr-a
 - Antigravity uses the conversation ID from its running process's presence lock, an explicit `--conversation` argument or a recent [recovery record](../session-history/README.md). The helper queries the matching top-level conversation in `~/.gemini/antigravity-cli/conversation_summaries.db`. It skips ambiguous locks and retries slow lookups three times, then waits for a new turn or reconnect.
 - On remote Antigravity machines, Herdr runs the bundled helper through its existing connection. It requires Node and either sqlite3 or Node with built-in SQLite. It uses lsof when available and ps for recovery record age checks. On systems where read-only SQLite cannot open the database, it can make a temporary private copy if no transaction is pending. The helper deletes the copy after reading. No remote installation or additional model call is required.
 
-Titles can reveal the subject of a conversation to other clients sharing the layout. Disable **Auto-name agent tabs and panes** in Look to stop new renames. Existing labels remain. To uninstall, remove the `auto-name` block and `options.auto_name` from `layouts/mars-corp.json` under the app config, then remove the mod directory and its install manifest. Keep other options and link handlers.
+Titles can reveal the subject of a conversation to other clients sharing the layout. Disable **Auto-name agent tabs and panes** in Look to stop new renames. Existing labels remain. To uninstall, remove the `auto-name` block and `options.auto_name` from `layouts/herdr-files.json` under the app config, then remove the mod directory and its install manifest. Keep other options and link handlers.
 
 ## Verify
 

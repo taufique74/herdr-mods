@@ -9,7 +9,8 @@ const json = value => JSON.stringify(value,null,2) + "\n";
 
 function plan() {
   const files = new Map();
-  for (const f of ["layouts/mars-corp.json","mods/tabs-plus/main.js"]) {
+  const legacy = require("../layout.cjs").activeCustomLayout(app) === "layouts/mars-corp.json";
+  for (const f of legacy ? ["layouts/mars-corp.json","mods/tabs-plus/main.js"] : []) {
     const target = path.join(app,f);
     const current = read(target);
     const updated = require("../layout.cjs").preserveHandlers(f,current,read(path.join(__dirname,f)));
@@ -59,9 +60,10 @@ if (require.main===module) {
   const files = plan();
   if (process.argv.includes("--dry-run")) console.log(files.map(([file])=>file).join("\n"));
   else {
-    for (const dir of [mod,"mods/tabs-plus"]) execFileSync("herdr-app",["check",path.join(__dirname,dir)],{stdio:"inherit",timeout:30000});
+    const legacy = require("../layout.cjs").activeCustomLayout(app) === "layouts/mars-corp.json";
+    for (const dir of legacy ? [mod,"mods/tabs-plus"] : [mod]) execFileSync("herdr-app",["check",path.join(__dirname,dir)],{stdio:"inherit",timeout:30000});
     install(files);
-    console.log("Open Mars Corp and select Sessions. Start new shells and approve the new SessionStart hook in Codex if prompted.");
+    console.log("Open your Herdr layout and select Sessions. Start new shells and approve the new SessionStart hook in Codex if prompted.");
   }
 }
 module.exports = {plan,install};

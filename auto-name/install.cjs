@@ -24,7 +24,7 @@ function plan() {
       throw Error("Unexpected local edits in " + file);
     changes.push([file, body]);
   }
-  const file = path.join(app, "layouts/mars-corp.json");
+  const file = path.join(app, require("../layout.cjs").activeCustomLayout(app));
   if (!read(file)) throw Error("Missing Mars Corp layout");
   const layout = JSON.parse(read(file));
   require("../layout.cjs").addNames(layout);

@@ -10,7 +10,7 @@ Click the toolbar path to copy the full path to your Mac clipboard. A checkmark 
 
 ## Install on the Mac
 
-Use a personal Mars Corp layout, Herdr Desktop with terminal link handlers (tested on 0.1.21) and Node 22. From the repository root run
+Use [Herdr + Transfers](../file-transfer/README.md), Herdr Desktop 0.1.21 and Node 22. From the repository root run
 
 ```sh
 node --test markdown/tests/*.test.cjs
@@ -18,7 +18,7 @@ node markdown/install.cjs --dry-run
 node markdown/install.cjs
 ```
 
-The installer copies the mod to `~/.config/herdr-app/mods/markdown`, adds `markdown` to the root `link_handlers` in `layouts/mars-corp.json` and records installed hashes in `~/.local/state/herdr-markdown/install.json`. It preserves other handlers and panels, backs up replacements under `~/.local/state/herdr-history/backup-*` and refuses unexpected mod edits. Herdr can register new handlers on other personal layouts too. Check `herdr-app status` if clicks do nothing.
+The installer copies the mod to `~/.config/herdr-app/mods/markdown`, adds `markdown` to the root `link_handlers` in `layouts/herdr-files.json` and records installed hashes in `~/.local/state/herdr-markdown/install.json`. It preserves other handlers and panels, backs up replacements under `~/.local/state/herdr-history/backup-*` and refuses unexpected mod edits. Herdr can register new handlers on other personal layouts too. Check `herdr-app status` if clicks do nothing.
 
 To uninstall, save and close Markdown tabs, remove the handler from your layouts, then remove the installed mod directory and its hash manifest. Restore an installer backup only if the layout has no newer edits.
 
