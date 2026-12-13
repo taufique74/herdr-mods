@@ -5,6 +5,7 @@ Keep custom [Herdr Desktop](https://herdr.dev/) mods here. Each directory contai
 | Mod | What it does | Integration |
 | --- | --- | --- |
 | [Session History](session-history/README.md) | Search local and remote agent conversations, resume one by ID, or recover the last recorded conversation in a pane | Mars Corp right sidebar |
+| [Auto Name](auto-name/README.md) | Use agent conversation titles for unnamed tabs and panes | Mars Corp, Settings → Look |
 | [Markdown](markdown/README.md) | ⌘-click a local or remote Markdown path to preview, edit and save it | Terminal links and editor tabs |
 | [Ports](ports/README.md) | Forward remote web apps to the Mac, manage tunnels and accept requests from Herdr agents | Mars Corp right sidebar and CLI |
 

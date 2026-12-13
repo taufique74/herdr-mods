@@ -27,9 +27,12 @@ function plan() {
   const file = path.join(app, "layouts/mars-corp.json");
   if (!read(file)) throw Error("Missing Mars Corp layout");
   const layout = JSON.parse(read(file));
+  const options = layout.options;
+  delete layout.options;
   layout.link_handlers ??= [];
   if (!layout.link_handlers.includes("markdown")) {
     layout.link_handlers.unshift("markdown");
+    if (options) layout.options = options;
     changes.push([file, JSON.stringify(layout, null, 2) + "\n"]);
   }
   if (read(manifest) !== JSON.stringify(next))

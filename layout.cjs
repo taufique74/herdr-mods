@@ -1,10 +1,39 @@
 // Link handlers belong to the user and coexist with any panel combination.
 function preserveHandlers(file, current, template) {
   if (!current || !file.endsWith(".json")) return template;
-  const { link_handlers } = JSON.parse(current);
-  if (!Array.isArray(link_handlers)) return template;
-  return (
-    JSON.stringify({ ...JSON.parse(template), link_handlers }, null, 2) + "\n"
-  );
+  const installed = JSON.parse(current);
+  const layout = JSON.parse(template);
+  if (Array.isArray(installed.link_handlers))
+    layout.link_handlers = installed.link_handlers;
+  if (installed.options?.auto_name) addNames(layout);
+  return JSON.stringify(layout, null, 2) + "\n";
 }
-module.exports = { preserveHandlers };
+
+function addNames(layout) {
+  const work = layout.children.find(
+    (c) => c.id === "work" && c.type === "column",
+  );
+  if (!work) throw Error("Missing Mars Corp work column");
+  const block = {
+    id: "auto-name",
+    type: "block",
+    content: { mod: "auto-name" },
+    size: { px: 1 },
+  };
+  const option = {
+    kind: "switch",
+    label: "Auto-name agent tabs and panes",
+    default: true,
+  };
+  layout.options ??= {};
+  const existing = work.children.find((c) => c.id === block.id);
+  if (
+    (existing && JSON.stringify(existing) !== JSON.stringify(block)) ||
+    (layout.options.auto_name &&
+      JSON.stringify(layout.options.auto_name) !== JSON.stringify(option))
+  )
+    throw Error("Unexpected local edits to auto-name");
+  layout.options.auto_name = option;
+  if (!existing) work.children.push(block);
+}
+module.exports = { addNames, preserveHandlers };
