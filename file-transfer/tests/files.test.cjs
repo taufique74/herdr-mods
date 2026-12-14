@@ -59,23 +59,30 @@ const app = process.env.HERDR_APP_HOME || path.join(os.homedir(), ".config/herdr
 const source = path.join(app, "mods/files/main.js");
 const generated = (name, fn) => test(name, { skip: !fs.existsSync(source) }, fn);
 
-function fixture() {
-  let space = { id: "one", machine: "fixture", folder: "/root", active: true };
+function fixture(machine = "fixture") {
+  let space = { id: "one", machine, folder: "/root", active: true };
   let pane = "a", query = "", task, menu;
-  const io = [], labels = [];
-  const element = new Proxy({}, { get: (_, method) => (...args) => {
-    if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
-    if (method === "when" && args[0]) args[1](element);
-    return element;
-  } });
+  const io = [], labels = [], rightClicks = new Map();
+  const element = () => {
+    let id;
+    const row = new Proxy({}, { get: (_, method) => (...args) => {
+      if (method === "id") id = args[0];
+      if (method === "on_mouse_down" && args[0] === "right") rightClicks.set(id, args[1]);
+      if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
+      if (method === "when" && args[0]) args[1](row);
+      return row;
+    } });
+    return row;
+  };
   const cx = { notify() {}, stop_propagation() {}, spawn(fn) { task = () => fn(cx); } };
   const host = {
     View: class {}, globalThis: {}, spaces: () => [space], panes: () => [],
     focused: () => ({ pane }), checking: () => false, window: () => ({ platform: "macos" }),
     props: () => ({}), theme: () => ({}), openOverlay: spec => { menu = spec.props.menu; },
-    h_flex: () => element, v_flex: () => element, div: () => element, svg: () => element,
-    Input: { new: () => element }, exec: (...args) => { io.push(args); return { code: 0, stdout: "" }; },
+    h_flex: element, v_flex: element, div: element, svg: element,
+    Input: { new: element }, exec: (...args) => { io.push(args); return { code: 0, stdout: "" }; },
     createItem: load((...args) => { io.push(args); return { code: 0 }; }, {}),
+    deleteFile: (...args) => { io.push(args); return true; },
   };
   const body = patchFiles(fs.readFileSync(source, "utf8")).replace(/^import .*;\n/gm, "").replace("export default ", "");
   const view = new Function(...Object.keys(host), body + "\nreturn new Files();")(...Object.values(host));
@@ -88,6 +95,11 @@ function fixture() {
   view.entries.set("Dir", [{ name: "Child" }]);
   return { view, cx, io, space, switchPane() { pane = "b"; }, run: () => task(),
     search(value) { query = value; labels.length = 0; view.render(cx); return [...labels]; },
+    openFileMenu(path) {
+      view.render(cx);
+      rightClicks.get("file-" + path)({}, cx);
+      return menu;
+    },
     open() {
       view.transferMenu("upload", "Dir", view.context, cx);
       view.form = { choice: { ...menu, kind: "File" }, context: view.context };
@@ -117,12 +129,12 @@ generated("search uses only loaded paths, bounds rows and clears results on root
 generated("creation checks queued focus, pins the parent and drops late responses", async () => {
   const f = fixture();
   f.open();
-  f.view.create(f.cx);
+  f.view.submitFileAction(f.cx);
   f.switchPane();
   await f.run();
   assert.deepEqual(f.io, []);
   f.open();
-  f.view.create(f.cx);
+  f.view.submitFileAction(f.cx);
   await f.run();
   assert.equal(f.io.length, 2);
   assert.equal(f.io[0][2].on, "fixture");
@@ -130,7 +142,7 @@ generated("creation checks queued focus, pins the parent and drops late response
   assert.equal(f.io[1][1].at(-1), "/root/Dir");
   assert.equal(f.view.entries.get("").length, 2);
   f.open();
-  f.view.create(f.cx);
+  f.view.submitFileAction(f.cx);
   const pending = f.run();
   f.space.machine = "second";
   f.view.refresh(f.cx);
@@ -138,6 +150,46 @@ generated("creation checks queued focus, pins the parent and drops late response
   assert.equal(f.io.length, 3);
   assert.equal(f.view.entries.size, 0);
   assert.equal(f.view.form, null);
+});
+
+generated("file rows open a menu on the Mac and only delete after confirmation", async () => {
+  const f = fixture(null);
+  const menu = f.openFileMenu("Dir/Child");
+  assert.equal(menu.kind, "download");
+  assert.equal(menu.on, null);
+  assert.equal(menu.path, "/root/Dir/Child");
+  assert.deepEqual(f.io, []);
+  f.view.form = { choice: { ...menu, kind: "delete" }, context: f.view.context };
+  assert.ok(f.search("").includes("Permanently delete on this computer · /root/Dir/Child"));
+  assert.deepEqual(f.io, []);
+  f.view.submitFileAction(f.cx);
+  await f.run();
+  assert.equal(f.io[0][0].path, "/root/Dir/Child");
+  assert.equal(f.io[1][1].at(-1), "/root/Dir");
+  assert.equal(f.view.form, null);
+});
+
+test("delete removes only the requested file or symlink and refuses directories", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "herdr delete "));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const remove = new Function("exec", "globalThis", actions + "\nreturn deleteFile;")(
+    (command, args) => {
+      const { status, stderr } = spawnSync(command, args, { encoding: "utf8" });
+      return { code: status, stderr };
+    }, {},
+  );
+  const file = path.join(root, "file ' [1].txt");
+  const link = path.join(root, "link");
+  fs.writeFileSync(file, "contents");
+  fs.symlinkSync(file, link);
+  const del = (path, current = () => true) => remove({ path, on: null }, false, current);
+  assert.equal(await del(file, () => false), false);
+  await assert.rejects(del(root));
+  assert.equal(await del(link), true);
+  assert.ok(!fs.existsSync(link));
+  assert.equal(fs.readFileSync(file, "utf8"), "contents");
+  assert.equal(await del(file), true);
+  assert.ok(!fs.existsSync(file));
 });
 
 test("popup keeps transfer controls and routes choices only to the initiating view", () => {
@@ -156,9 +208,9 @@ test("popup keeps transfer controls and routes choices only to the initiating vi
     actions + "\nreturn { renderMenu, takeChoice, jobLabel };",
   )({}, () => ({}), div, div, () => {}, () => ({}));
   let key = "first";
-  const show = kind => {
+  const show = (kind, on) => {
     clicks.clear();
-    renderMenu({ kind, key: "first", token: "panel" }, () => key);
+    renderMenu({ kind, on, path: "/root/file", key: "first", token: "panel" }, () => key);
     return [...clicks.keys()];
   };
   assert.deepEqual(show("create"), ["New File", "New Folder"]);
@@ -170,9 +222,19 @@ test("popup keeps transfer controls and routes choices only to the initiating vi
   key = "second";
   clicks.get("New File")();
   assert.equal(takeChoice("panel"), undefined);
-  assert.deepEqual(show("download"), ["Download to Mac"]);
+  assert.deepEqual(show("file"), ["Open", "Copy path", "Delete…"]);
+  assert.deepEqual(show("download"), ["Open", "Copy path", "Copy to Downloads", "Delete…"]);
+  assert.deepEqual(show("download", "fixture"), ["Open", "Copy path", "Download to Mac", "Delete…"]);
   clicks.get("Download to Mac")();
   assert.equal(jobLabel(), "");
+  key = "first";
+  clicks.get("Open")();
+  assert.equal(takeChoice("panel").kind, "open");
+  clicks.get("Delete…")();
+  assert.equal(takeChoice("panel").kind, "delete");
+  let copied;
+  clicks.get("Copy path")({}, { write_to_clipboard: path => { copied = path; } });
+  assert.equal(copied, "/root/file");
 });
 
 test("permission and connection failures propagate without retrying elsewhere", async () => {

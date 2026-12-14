@@ -91,3 +91,14 @@ test("cleans joined download ranges after a mid-transfer failure", async t => {
   await assert.rejects(download(on, input, () => {}), /Lost connection/);
   assert.deepEqual(fs.readdirSync(path.join(root, "Downloads")), []);
 });
+
+test("copies a local file to Downloads without replacing an existing copy", async t => {
+  const { root, download } = fixture(t, "fixture");
+  const file = path.join(root, "file with spaces.txt");
+  fs.writeFileSync(file, "original");
+  const first = await download(null, file, () => {});
+  const second = await download(null, file, () => {});
+  assert.equal(first, path.join(root, "Downloads", "file with spaces.txt"));
+  assert.equal(second, path.join(root, "Downloads", "file with spaces (1).txt"));
+  for (const name of [file, first, second]) assert.equal(fs.readFileSync(name, "utf8"), "original");
+});

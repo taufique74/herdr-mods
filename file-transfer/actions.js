@@ -30,17 +30,22 @@ export function renderMenu(request, current) {
   const t = theme();
   const item = (label, action) => div().id(label).h(30).px(8)
     .flex().items_center().rounded(5).cursor_pointer().text_color(t.foreground)
-    .hover(s => s.bg(t.hover)).on_click(() => {
+    .hover(s => s.bg(t.hover)).on_click((_e, cx) => {
       closeOverlay(props().overlay);
-      if (request.key === current()) action();
+      if (request.key === current()) action(cx);
     }).child(label);
   const menu = v_flex().size_full().p(4);
-  if (request.kind !== "download") {
+  if (request.kind === "file" || request.kind === "download") {
+    menu.child(item("Open", () => { state.choice = { ...request, kind: "open" }; }));
+    menu.child(item("Copy path", cx => cx.write_to_clipboard(request.path)));
+    if (request.kind === "download")
+      menu.child(item(request.on ? "Download to Mac" : "Copy to Downloads", () => queue(request)));
+    menu.child(item("Delete…", () => { state.choice = { ...request, kind: "delete" }; }));
+  } else {
     for (const kind of ["File", "Folder"])
       menu.child(item("New " + kind, () => { state.choice = { ...request, kind }; }));
+    if (request.kind === "upload") menu.child(item("Upload here…", () => queue(request)));
   }
-  if (request.kind !== "create")
-    menu.child(item(request.kind === "download" ? "Download to Mac" : "Upload here…", () => queue(request)));
   return menu;
 }
 
@@ -119,10 +124,8 @@ export async function createItem({ kind, path, on }, name, windows, current) {
   const createWindows = () => {
     if (/[\\:*?"<>|]|[. ]$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name))
       throw Error("Invalid Windows name.");
-    let hex = "";
-    for (let i = 0; i < name.length; i++) hex += name.charCodeAt(i).toString(16).padStart(4, "0");
     if (!current()) return;
-    return exec("powershell", ["-NoProfile", "-Command", windowsScript, kind, "'" + hex + "'"], { cwd: path, on });
+    return exec("powershell", ["-NoProfile", "-Command", windowsScript, kind, windowsHex(name)], { cwd: path, on });
   };
   if (!current()) return;
   let result;
@@ -136,5 +139,38 @@ export async function createItem({ kind, path, on }, name, windows, current) {
   }
   if (!result) return false;
   if (result.code !== 0) throw Error(result.stderr.trim() || "Cannot create item. Check the name and folder permissions.");
+  return true;
+}
+
+function windowsHex(value) {
+  let hex = "";
+  for (let i = 0; i < value.length; i++) hex += value.charCodeAt(i).toString(16).padStart(4, "0");
+  return "'" + hex + "'";
+}
+
+const windowsDelete = `$ErrorActionPreference='Stop'
+function Remove-OneFile($hex) {
+  $path = -join (0..(($hex.Length/4)-1) | ForEach-Object { [char][Convert]::ToInt32($hex.Substring($_*4,4),16) })
+  [IO.File]::Delete($path)
+}
+Remove-OneFile`;
+
+export async function deleteFile({ path, on }, windows, current) {
+  if (!path || !current()) return false;
+  const removeWindows = () => {
+    if (current())
+      return exec("powershell", ["-NoProfile", "-Command", windowsDelete, windowsHex(path)], { on });
+  };
+  let result;
+  if (windows) result = await removeWindows();
+  else {
+    try { result = await exec("sh", ["-c", 'rm -- "$1"', "files", path], { on }); }
+    catch (error) {
+      if (!on || !String(error).includes("cannot start sh: program not found")) throw error;
+      result = await removeWindows();
+    }
+  }
+  if (!result) return false;
+  if (result.code !== 0) throw Error(result.stderr.trim() || "Cannot delete this file.");
   return true;
 }

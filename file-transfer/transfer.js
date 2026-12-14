@@ -68,6 +68,11 @@ export async function download(on, remote, progress) {
   const dir = join(home(), "Downloads");
   checked(await sh('mkdir -p -- "$1"', [dir]), "Open Downloads");
   return transfer(remote, on, dir, null, progress, async (stage, part, size) => {
+    if (!on) {
+      checked(await sh('cp -- "$1" "$2"', [remote, part]), "Copy to Downloads");
+      progress(size, size);
+      return;
+    }
     const ranges = Math.ceil(size / MIB);
     for (let start = 0; start < ranges; start += 4) {
       const pieces = Array.from({ length: Math.min(4, ranges - start) }, (_, index) => {

@@ -6,11 +6,15 @@ Choose **+** for the displayed root or right-click a folder, then choose **New F
 
 Creation uses Herdr's selected machine and requires write access to the parent. Existing entries, including symlinks, block creation. On POSIX systems, folders use `mkdir`. Files use `mktemp -d` and a hard link from a private staging folder in the parent. The filesystem must support hard links. An interruption can leave a `.herdr-new.*` folder. Check its contents and remove it once creation has stopped. Native Windows uses PowerShell with .NET CreateNew and Scripting.FileSystemObject. To undo a creation, remove the new empty item after verifying it is still unused.
 
+## File actions
+
+Right-click a file to open its Herdr preview or copy its path. **Delete…** shows the exact file and machine before permanently deleting it. The action deletes a single file. After confirming, a command already sent can finish on its original machine even if you switch spaces.
+
 ## Transfers
 
 In **Herdr + Transfers**, open **Files** while working on a remote machine.
 
-- Right-click a file and choose **Download to Mac**. Herdr saves it in `~/Downloads` and reveals it in Finder.
+- Right-click a remote file and choose **Download to Mac**, or choose **Copy to Downloads** for a local file. Herdr saves a copy in `~/Downloads` and reveals it in Finder.
 - Right-click a folder or the Files header and choose **Upload here…**. You can select several files.
 - Drop Finder files on a folder row to upload there. Drop them elsewhere on the tree or header to upload to the browser’s root.
 
