@@ -1,6 +1,6 @@
 # Over9k Usage
 
-A 20 px quota strip for a custom Herdr Desktop layout. Hover a provider for the individual limits and reset times. Press ⌘⇧U on macOS or Ctrl+Shift+U elsewhere to toggle the strip.
+A 20 px quota strip for a custom Herdr Desktop layout. Click a provider for its usage bars, reset times, and the age of the latest cached reading when available. The popover uses the reading already displayed in the footer. Hover for a quick summary. Press ⌘⇧U on macOS or Ctrl+Shift+U elsewhere to toggle the strip.
 
 ## Install
 
@@ -31,4 +31,4 @@ The footer displays Antigravity quota under **Gemini**, including separate third
 
 ## Source
 
-The mod is vendored from [Over9k 0.5.0](https://github.com/herunan/herdr-over9k/tree/2fde4a4/over9k-usage) under the [MIT license](LICENSE). Its manifest places the mod through our installer. The upstream rendering and collectors are unchanged.
+The mod is vendored from [Over9k 0.5.0](https://github.com/herunan/herdr-over9k/tree/2fde4a4/over9k-usage) under the [MIT license](LICENSE). Its manifest places the mod through our installer. The footer popover uses the existing collectors. The Codex collector also retains the timestamp of its saved rate-limit event.

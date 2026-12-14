@@ -31,7 +31,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, exec, home, appHome, run, shared, setShared, layout, notify, readTextFile, machines } from "herdr";
+import { theme, exec, home, appHome, run, shared, setShared, layout, notify, readTextFile, machines, checking, props, openOverlay, closeOverlay } from "herdr";
 
 const BLOCK = "usage";
 // Is this copy the Over9k layout's (its "usage" block above the footer)? Else it
@@ -50,7 +50,9 @@ function narrow() {
 }
 
 const CODEX = `f=$(ls -t "$HOME"/.codex/sessions/*/*/*/*.jsonl 2>/dev/null | head -n 1); [ -n "$f" ] || exit 0
-grep -o '"rate_limits":{.*' "$f" | tail -n 1 | sed 's/^"rate_limits"://' | jq -c '{plan: .plan_type, primary, secondary}' 2>/dev/null`;
+grep '"rate_limits"[[:space:]]*:[[:space:]]*{' "$f" | tail -n 1 | jq -c '
+  .timestamp as $at | (.payload.rate_limits // .rate_limits) |
+  {at: $at, plan: .plan_type, primary, secondary}' 2>/dev/null`;
 const CLAUDE_PLAN = `jq -r '.oauthAccount.planDisplayName // empty' "$HOME/.claude.json" 2>/dev/null`;
 const ACCOUNT = `grep -o '"accountUuid": *"[^"]*"' "$HOME/.claude.json" 2>/dev/null | head -n 1 | sed 's/.*"\\([^"]*\\)"$/\\1/'`;
 // Another computer's saved limits, Claude account and plan, and Codex's limits, a
@@ -117,6 +119,7 @@ async function readJson(path) {
 
 export default class Usage extends View {
   init(_props, cx) {
+    if (props()?.usageDetails) return;
     this.services = [];
     this.local = [];
     this.machineRows = {};
@@ -125,6 +128,7 @@ export default class Usage extends View {
     this.open = new Set(shared("over9k.usageOpen") ?? []);
     this.picked = shared("over9k.usageHeadline") ?? {};
     this.height = 0;
+    if (checking()) return;
     cx.spawn(async (cx) => {
       for (;;) {
         await this.load(cx);
@@ -160,14 +164,17 @@ export default class Usage extends View {
     const now = Date.now() / 1000;
     const out = [];
     // A limit: label, used % (0 once it has reset), seconds to its reset.
-    const limit = (label, used, resetsAt) => resetsAt && resetsAt <= now ? { label, used: 0, left: null } : { label, used: Math.max(0, Math.min(100, used ?? 0)), left: resetsAt ? resetsAt - now : null };
+    const limit = (label, used, resetsAt) => resetsAt && resetsAt <= now
+      ? { label, used: 0, left: null, resetsAt }
+      : { label, used: Math.max(0, Math.min(100, used ?? 0)), left: resetsAt ? resetsAt - now : null, resetsAt };
 
     const { api, plan, account, codex } = this.mine;
     const sub = (x) => !x.api && !x.bedrock && (x.five_hour || x.seven_day);
     // A Claude subscription's row, from every reading of its limits.
     const claudeRow = (seen, more) => {
       const five = seen.map((x) => x.five_hour).reduce(further, null), seven = seen.map((x) => x.seven_day).reduce(further, null);
-      if (five || seven) out.push({ key: "claude", name: "Claude", ...more, limits: [
+      const at = Math.max(0, ...seen.map((x) => Number(x.at) || 0));
+      if (five || seven) out.push({ key: "claude", name: "Claude", ...more, at, limits: [
         five && limit("5h", five.used_percentage, five.resets_at),
         seven && limit("7d", seven.used_percentage, seven.resets_at),
       ].filter(Boolean) });
@@ -186,7 +193,7 @@ export default class Usage extends View {
     }
     for (const [id, seen] of others)
       claudeRow(seen, { key: `claude@${id}`, service: "claude", plan: planName(seen.find((x) => x.plan)?.plan), where: [...new Set(seen.map((x) => x.m))].sort().join(", ") });
-    const codexRow = (c, more) => out.push({ key: "codex", name: "Codex", ...more, plan: planName(c.plan), limits: [c.primary, c.secondary].filter(Boolean)
+    const codexRow = (c, more) => out.push({ key: "codex", name: "Codex", ...more, plan: planName(c.plan), at: Date.parse(c.at) / 1000, limits: [c.primary, c.secondary].filter(Boolean)
       .map((w) => limit(windowName(w.window_minutes), w.used_percent, w.resets_at)) });
     if (codex) codexRow(codex);
     else {
@@ -199,7 +206,7 @@ export default class Usage extends View {
     if (agy?.quota) {
       const q = agy.quota, at = agy.at ?? now;
       const b = (key, label) => q[key] && limit(label, (1 - (q[key].remaining_fraction ?? 1)) * 100, q[key].reset_in_seconds != null ? at + q[key].reset_in_seconds : null);
-      out.push({ key: "gemini", name: "Gemini", plan: planName(agy.plan), limits: [
+      out.push({ key: "gemini", name: "Gemini", plan: planName(agy.plan), at: agy.at, limits: [
         b("gemini-5h", "5h"), b("gemini-weekly", "7d"), b("3p-5h", "5h 3rd party"), b("3p-weekly", "7d 3rd party"),
       ].filter(Boolean) });
     }
@@ -312,6 +319,58 @@ export default class Usage extends View {
     }).catch(() => null);
   }
 
+  showDetails(service) {
+    const period = service.days ? this.period(service) : null;
+    const cost = period ? spendIn(service.days, period.days) : null;
+    const name = service.name;
+    const { plan, where, limits = [], at } = service;
+    const rows = cost ? cost.models.length : limits.length;
+    const height = Math.min(360, cost ? 112 + 27 * Math.max(rows, 1) : 72 + 51 * Math.max(rows, 1));
+    openOverlay({
+      mod: "over9k-usage", kind: "popup", width: 320, height,
+      props: { usageDetails: { name, plan, where, limits, at: Number.isFinite(at) && at > 0 ? at : null, cost, period: period?.label ?? null } },
+    });
+  }
+
+  details(t, data, overlay) {
+    const now = Date.now() / 1000;
+    const dim = (text) => div().text_size(11).text_color(t.muted).child(text);
+    const readingAge = data.at ? now - data.at : null;
+    const caption = [
+      data.plan, data.where,
+      readingAge === null ? null : "Last reading " + (readingAge < 60 ? "just now" : left(readingAge) + " ago"),
+    ].filter(Boolean).join(" · ");
+    const close = div().id("usage-details-close").px(6).rounded(4).text_color(t.muted)
+      .cursor_pointer().hover((el) => el.bg(t.hover)).tooltip("Close")
+      .on_click(() => closeOverlay(overlay)).child("×");
+    return v_flex().size_full().p(12).gap(9).bg(t.popover).text_color(t.foreground).text_size(13)
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().font_weight(650).child(data.name + " usage"))
+        .child(close))
+      .when(Boolean(caption), (el) => el.child(dim(caption)))
+      .child(v_flex().id("usage-details-list").flex_1().min_h(0).overflow_y_scrollbar().gap(6)
+        .when(Boolean(data.cost), (el) => el
+          .child(div().font_weight(600).child(money(data.cost.total) + " · Last " + data.period))
+          .child(dim(SPEND_TIP))
+          .children(data.cost.models.map((model) => h_flex().justify_between().gap(6)
+            .child(div().truncate().child(model.name))
+            .child(div().flex_none().child(money(model.cost))))))
+        .when(!data.cost && !data.limits.length, (el) => el.child(dim("No cached limits")))
+        .children(data.limits.map((limit) => {
+          const remaining = limit.resetsAt != null ? limit.resetsAt - now : null;
+          const elapsed = remaining !== null && remaining <= 0;
+          const color = this.color(t, limit.used);
+          return v_flex().flex_none().gap(4).px(8).py(5).rounded(5).bg(t.raised)
+            .child(h_flex().items_center().gap(6)
+              .child(div().flex_1().truncate().child(limit.label))
+              .child(div().text_color(color).child(Math.round(limit.used) + "% used")))
+            .child(div().h(4).rounded(2).bg(t.border)
+              .child(div().h(4).rounded(2).bg(color).w(limit.used + "%")))
+            .when(remaining !== null, (el) =>
+              el.child(dim(elapsed ? "Reset window passed" : "Resets in " + left(remaining))));
+        })));
+  }
+
   // On its own: one line across the bottom. Each service's name, plan, its headline
   // limit and when it resets; hover shows every limit.
   strip(t, cx) {
@@ -323,7 +382,9 @@ export default class Usage extends View {
         const p = s.days && this.period(s), sum = s.days && spendIn(s.days, p.days);
         const all = s.days ? [SPEND_TIP, ...sum.models.map((x) => `${x.name}: ${money(x.cost)}`)].join("\n")
           : (s.limits ?? []).map((l) => `${l.label}: ${Math.round(l.used)}%${l.left != null ? `, resets in ${left(l.left)}` : ""}`).join("\n");
-        return h_flex().id(`strip-${s.key}`).flex_none().gap(6).items_center().when(Boolean(all), (el) => el.tooltip(all))
+        return h_flex().id(`strip-${s.key}`).flex_none().gap(6).items_center().cursor_pointer().rounded(4)
+          .hover((el) => el.bg(t.hover)).on_click(() => this.showDetails(s))
+          .when(Boolean(all), (el) => el.tooltip(all))
           .child(div().text_color(t.muted).child(s.name))
           .when(Boolean(s.plan), (el) => el.child(div().px(5).py(1).rounded(4).bg(t.raised).text_size(10.5).text_color(t.accent).child(s.plan)))
           .when(Boolean(s.where), (el) => el.child(div().text_size(11).text_color(t.dim).child(s.where)))
@@ -366,6 +427,8 @@ export default class Usage extends View {
 
   render(cx) {
     const t = theme();
+    const config = props();
+    if (config?.usageDetails) return this.details(t, config.usageDetails, config.overlay);
     const o = JSON.stringify(shared("sidebar.options") ?? {});
     if (o !== this.seenOptions) { this.seenOptions = o; this.pick(); }
     if (!inLayout()) return this.strip(t, cx);

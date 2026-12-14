@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { homedir } = require("node:os");
+const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { addUsage, footerId, mod } = require("./layout.cjs");
 const { install } = require("../session-history/install-sessions.cjs");
@@ -28,13 +29,15 @@ function plan(name, appDir = app, shortcut = process.platform === "darwin" ? "cm
   keys.global[shortcut] = action;
 
   const changes = [[keysFile, json(keys)], [layoutFile, json(layout)]];
-  for (const name of fs.readdirSync(source).sort()) {
+  for (const name of ["api-cost.py", "claude-statusline.sh", "main.js", "mod.json", "setup.sh"]) {
     const target = path.join(appDir, "mods", mod, name);
     const body = read(path.join(source, name));
     const installed = read(target);
     const upstreamManifest = name === "mod.json" && installed &&
       JSON.stringify(JSON.parse(installed)) === '{"place":"bottom","size":30}';
-    if (installed !== null && installed !== body && !upstreamManifest)
+    const previousFooter = name === "main.js" && installed !== null &&
+      createHash("sha256").update(installed).digest("hex") === "be40bb6f8af90286d092e02be5f1a92502b2a7228b34210248858ee08f456b43";
+    if (installed !== null && installed !== body && !upstreamManifest && !previousFooter)
       throw Error("Unexpected local edits in " + target);
     changes.push([target, body]);
   }

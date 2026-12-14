@@ -65,3 +65,54 @@ test("quota updates keep other live buckets and never turn missing quota into ze
   assert.equal(updated.quota["gemini-weekly"].remaining_fraction, 0.2);
   assert.equal(updated.quota["3p-weekly"].reset_in_seconds, 400);
 });
+
+test("footer opens a cached popover without resizing or starting another collector", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../mods/over9k-usage/main.js"), "utf8")
+    .replace(/^import .*$/gm, "")
+    .replace("export default class Usage", "return class Usage");
+  let config = {}, opened, closed;
+  const clicks = new Map();
+  const text = [];
+  const element = () => {
+    let id;
+    const row = new Proxy({}, { get: (_, method) => (...args) => {
+      if (method === "id") id = args[0];
+      if (method === "child" && typeof args[0] === "string") text.push(args[0]);
+      if (method === "on_click") clicks.set(id, args[0]);
+      if (method === "when" && args[0]) args[1](row);
+      return row;
+    } });
+    return row;
+  };
+  const names = [
+    "View", "div", "v_flex", "h_flex", "theme", "props", "openOverlay", "closeOverlay",
+    "checking", "layout", "run", "shared", "exec",
+  ];
+  const Usage = Function(...names, source)(
+    class {}, element, element, element, () => ({}), () => config,
+    (spec) => { opened = spec; }, (id) => { closed = id; },
+    () => true, () => ({}), () => assert.fail("resized layout"), () => undefined,
+    () => assert.fail("queried a provider"),
+  );
+  const cx = { spawn() { assert.fail("started another collector"); } };
+  const view = new Usage();
+  view.init({}, cx);
+  view.claudeChecked = true;
+  const now = Date.now() / 1000;
+  view.all = [{ key: "codex", name: "Codex", plan: "Pro", at: now,
+    limits: [{ label: "7d", used: 42, resetsAt: now + 86400, left: 86400 }] }];
+  view.render(cx);
+  clicks.get("strip-codex")();
+  assert.equal(opened.kind, "popup");
+  assert.equal(opened.props.usageDetails.limits[0].used, 42);
+  config = { ...opened.props, overlay: "usage-overlay" };
+  const popup = new Usage();
+  popup.init({}, cx);
+  popup.render(cx);
+  assert.ok(text.includes("Codex usage"));
+  assert.ok(text.includes("Pro · Last reading just now"));
+  assert.ok(text.includes("42% used"));
+  assert.ok(text.some((line) => line.startsWith("Resets in ")));
+  clicks.get("usage-details-close")();
+  assert.equal(closed, "usage-overlay");
+});
