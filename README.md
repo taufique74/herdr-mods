@@ -8,6 +8,7 @@ Keep custom [Herdr Desktop](https://herdr.dev/) mods here. Each directory contai
 | [Auto Name](auto-name/README.md) | Use agent conversation titles for unnamed tabs and panes | Mars Corp, Settings → Look |
 | [Markdown](markdown/README.md) | ⌘-click a local or remote Markdown path to preview, edit and save it | Terminal links and editor tabs |
 | [Ports](ports/README.md) | Forward remote web apps to the Mac, manage tunnels and accept requests from Herdr agents | Mars Corp right sidebar and CLI |
+| [Animated workspace characters](space-characters/README.md) | Replace the workspace dots with small bouncing characters | Herdr Spaces sidebar, Settings → Look |
 
 ## Start here
 
