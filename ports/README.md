@@ -6,7 +6,7 @@ The machine picker also controls whose TCP listeners you see. Select **This Mac*
 
 Use **Open HTTP** or **Copy URL** for a local web server. For a remote listener, **Use port** fills in the **Remote port** field. Click **Forward** to create a tunnel. SSH forwards managed by this panel appear under **Active forwards**, which always lists forwards from all machines. The listener list reflects current activity, so a preview disappears after its server stops.
 
-Click either section header to collapse or expand its list. Herdr remembers each setting. Search listeners by port, address, process name or PID.
+Click either section header to collapse or expand its list. Herdr remembers each setting. Each section shows a search field when it has four or more entries. Search forwards by label, machine, address or port, and listeners by port, address, process name or PID.
 
 ## Install on a Mac
 

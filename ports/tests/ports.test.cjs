@@ -138,6 +138,7 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
     .replace("export default class Ports", "return class Ports");
   const clicks = new Map();
   const text = [];
+  const inputs = [];
   const element = () => {
     let id;
     const proxy = new Proxy({}, {
@@ -161,7 +162,9 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   const Ports = Function(
     "View", "div", "h_flex", "v_flex", "InputState", "Input",
     "theme", "spaces", "checking", "exec", "shared", "setShared", source,
-  )(class {}, element, element, element, InputState, { new: element },
+  )(class {}, element, element, element, InputState, {
+    new: (state) => { inputs.push(state); return element(); },
+  },
     () => ({}), () => [{ id: "space", machine: "alpha", active: true }],
     () => false,
     async (command, args, options) => {
@@ -260,6 +263,7 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   text.length = 0;
   view.render(cx);
   assert.ok(text.includes("Listening on beta"));
+  assert.ok(!inputs.includes(view.listenerSearch));
   assert.ok(text.includes("127.0.0.1:6800"));
   assert.ok(text.includes("MainThread · PID 33245"));
   assert.ok(text.includes("*:5432 · All interfaces"));
@@ -304,8 +308,53 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   function render() {
     clicks.clear();
     text.length = 0;
+    inputs.length = 0;
     view.render(cx);
   }
+  const threeForwards = [
+    ...view.data.rows,
+    { name: "beta", local: 18083, remote: 8083, state: "Listening", description: "Docs" },
+  ];
+  view.data.rows = threeForwards;
+  render();
+  assert.ok(!inputs.includes(view.forwardSearch));
+  assert.ok(inputs.includes(view.listenerSearch));
+  view.data.rows = [
+    ...threeForwards,
+    { name: "beta", local: 18084, remote: 8084, state: "Listening", description: "Preview server" },
+  ];
+  view.forwardSearch.set_value("preview BETA:8084");
+  render();
+  assert.ok(inputs.includes(view.forwardSearch));
+  assert.ok(text.includes("1/4"));
+  assert.ok(text.includes("Preview server"));
+  assert.ok(!text.includes("Eval dashboard"));
+  assert.ok(text.includes("127.0.0.1:17814"));
+  view.forwardSearch.set_value("no such forward");
+  render();
+  assert.ok(text.includes("No matching forwards"));
+  click("clear-forward-search");
+  render();
+  assert.ok(text.includes("Eval dashboard"));
+  view.forwardSearch.set_value("Preview server");
+  view.data.rows = threeForwards;
+  render();
+  assert.ok(!inputs.includes(view.forwardSearch));
+  assert.ok(text.includes("Eval dashboard"));
+  view.data.rows = threeForwards.slice(0, 2);
+
+  const allListeners = view.listeners;
+  view.listenerSearch.set_value("no such service");
+  view.listeners = allListeners.slice(0, 4);
+  render();
+  assert.ok(inputs.includes(view.listenerSearch));
+  assert.ok(text.includes("0/4"));
+  view.listeners = allListeners.slice(0, 3);
+  render();
+  assert.ok(!inputs.includes(view.listenerSearch));
+  assert.ok(text.includes("127.0.0.1:17814"));
+  view.listeners = allListeners;
+
   view.listenerSearch.set_value("NODE 17814");
   render();
   assert.ok(text.includes("1/5"));
