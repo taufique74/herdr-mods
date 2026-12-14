@@ -1,4 +1,12 @@
-# Files with uploads and downloads
+# Files with search, creation and transfers
+
+In **Herdr + Transfers**, type part of a name or relative path in **Search loaded paths**. Search ignores case and shows the first 150 matches from the current tree. Expand folders to load more paths. Clearing the search restores the tree. The native limits of 500 entries per folder and 5,000 total still apply. Typing only filters memory. Herdr's existing watcher and refresh timer continue independently.
+
+Choose **+** for the displayed root or right-click a folder, then choose **New File** or **New Folder**. Enter one name and press Enter or **Create**. The form shows the destination and closes on a focus or root switch. A command already sent can finish there. After a disconnect, check that folder before retrying. The current filter may hide a new item.
+
+Creation uses Herdr's selected machine and requires write access to the parent. Existing entries, including symlinks, block creation. On POSIX systems, folders use `mkdir`. Files use `mktemp -d` and a hard link from a private staging folder in the parent. The filesystem must support hard links. An interruption can leave a `.herdr-new.*` folder. Check its contents and remove it once creation has stopped. Native Windows uses PowerShell with .NET CreateNew and Scripting.FileSystemObject. To undo a creation, remove the new empty item after verifying it is still unused.
+
+## Transfers
 
 In **Herdr + Transfers**, open **Files** while working on a remote machine.
 

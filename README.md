@@ -4,7 +4,7 @@ Keep custom [Herdr Desktop](https://herdr.dev/) mods here. Each directory contai
 
 | Mod | What it does | Integration |
 | --- | --- | --- |
-| [File Transfers](file-transfer/README.md) | Upload and download files on connected machines | Herdr Files panel |
+| [File Transfers](file-transfer/README.md) | Search loaded paths, create files and folders, and transfer files on connected machines | Herdr Files panel |
 | [Session History](session-history/README.md) | Search local and remote agent conversations, resume one by ID, or recover the last recorded conversation in a pane | Right sidebar |
 | [Auto Name](auto-name/README.md) | Use agent conversation titles for unnamed tabs and panes | Settings → Look |
 | [Markdown](markdown/README.md) | ⌘-click a local or remote Markdown path to preview, edit and save it | Terminal links and editor tabs |

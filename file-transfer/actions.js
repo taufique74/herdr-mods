@@ -18,15 +18,30 @@ export function jobLabel() {
   return state.job?.label ?? "";
 }
 
+// Route popup choices to the originating Files view through its existing timer.
+export function takeChoice(token) {
+  if (!token || state.choice?.token !== token) return;
+  const choice = state.choice;
+  state.choice = null;
+  return choice;
+}
+
 export function renderMenu(request, current) {
   const t = theme();
-  const label = request.kind === "download" ? "Download to Mac" : "Upload here…";
-  return v_flex().size_full().p(4).child(div().id("file-transfer-action").h(30).px(8)
+  const item = (label, action) => div().id(label).h(30).px(8)
     .flex().items_center().rounded(5).cursor_pointer().text_color(t.foreground)
     .hover(s => s.bg(t.hover)).on_click(() => {
       closeOverlay(props().overlay);
-      if (request.key === current()) queue(request);
-    }).child(label));
+      if (request.key === current()) action();
+    }).child(label);
+  const menu = v_flex().size_full().p(4);
+  if (request.kind !== "download") {
+    for (const kind of ["File", "Folder"])
+      menu.child(item("New " + kind, () => { state.choice = { ...request, kind }; }));
+  }
+  if (request.kind !== "create")
+    menu.child(item(request.kind === "download" ? "Download to Mac" : "Upload here…", () => queue(request)));
+  return menu;
 }
 
 export function work(cx, current) {
@@ -77,4 +92,49 @@ function progress(job, label) {
   return (done, total) => {
     job.label = total ? label + " · " + Math.floor(100 * done / total) + "%" : label;
   };
+}
+
+// Publish the empty file with link(2). Passing the parent to ln makes the
+// destination exactly parent/name even if that name is itself a directory.
+const createScript = `CDPATH='' cd "$1" || exit 1
+if [ "$3" = Folder ]; then mkdir "./$2"; exit $?; fi
+stage=$(mktemp -d .herdr-new.XXXXXXXX) || exit 1
+trap 'rm -f "./$stage/$2"; rmdir "./$stage"' EXIT
+: > "./$stage/$2" && ln "./$stage/$2" .`;
+
+// PowerShell joins -Command arguments as source. Only pass a hex token,
+// with the parent supplied separately as the process working directory.
+const windowsScript = `$ErrorActionPreference='Stop'
+function New-Child($kind,$hex) {
+  $name = -join (0..(($hex.Length/4)-1) | ForEach-Object { [char][Convert]::ToInt32($hex.Substring($_*4,4),16) })
+  $path = [IO.Path]::Combine([Environment]::CurrentDirectory,$name)
+  if ($kind -eq 'Folder') { (New-Object -ComObject Scripting.FileSystemObject).CreateFolder($path) | Out-Null }
+  else { [IO.File]::Open($path,[IO.FileMode]::CreateNew).Dispose() }
+}
+New-Child`;
+
+export async function createItem({ kind, path, on }, name, windows, current) {
+  if (!["File", "Folder"].includes(kind) || !name || name === "." || name === ".." || /[\/\0\r\n]/.test(name))
+    throw Error("Enter one file or folder name.");
+  const createWindows = () => {
+    if (/[\\:*?"<>|]|[. ]$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name))
+      throw Error("Invalid Windows name.");
+    let hex = "";
+    for (let i = 0; i < name.length; i++) hex += name.charCodeAt(i).toString(16).padStart(4, "0");
+    if (!current()) return;
+    return exec("powershell", ["-NoProfile", "-Command", windowsScript, kind, "'" + hex + "'"], { cwd: path, on });
+  };
+  if (!current()) return;
+  let result;
+  if (windows) result = await createWindows();
+  else {
+    try { result = await exec("sh", ["-c", createScript, "files", path, name, kind], { on }); }
+    catch (error) {
+      if (!on || !String(error).includes("cannot start sh: program not found")) throw error;
+      result = await createWindows();
+    }
+  }
+  if (!result) return false;
+  if (result.code !== 0) throw Error(result.stderr.trim() || "Cannot create item. Check the name and folder permissions.");
+  return true;
 }
