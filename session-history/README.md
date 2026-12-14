@@ -68,9 +68,10 @@ Remote OpenCode can run without Node. The scanner looks on PATH and in `~/.openc
 
 ## Recover a pane after a reboot
 
-The desktop installer enables local recovery. For a remote Linux or macOS host, run the following on the desktop only for machines where you want hooks. Replace `my-host` with a name shown by Herdr.
+The desktop installer enables local recovery. From this directory, run the recovery-only installer on the current machine or send it to a connected Linux or macOS host. Replace `my-host` with a name shown by Herdr.
 
 ```sh
+node install-machine.cjs --local
 hc machine ls
 node install-machine.cjs my-host
 ```
@@ -79,7 +80,14 @@ This sends an installer to the remote Node process over `hc exec`. Start a fresh
 
 For automatic recovery, the kept terminal needs a core supporting [OSC 7577](https://control-codes.page/proposals/osc-7577/). Check for a token with `test -n "$OSC7577_TOKEN" && echo ready`. Keep the agent running through the interruption. Its hook identifies the interactive process, reports the PID, working directory and signed resume arguments to Core, and saves the last conversation for that terminal. Normal exit ends native recovery. Older local zsh setups can prefill Claude and Codex commands.
 
-If the terminal comes back as a shell, preview its saved command with `~/.local/bin/herdr-resume --show`. Run `~/.local/bin/herdr-resume` or use **Restore pane** only at an empty prompt. The button sends the command and Enter. It cannot detect a partially typed draft. Saved IDs have no timeout and can outlive normal exit. Check the preview if the terminal was reused. Changed terminal IDs, missing folders and deleted conversations can prevent recovery. A reboot ends running jobs and unsaved process state.
+With `~/.local/bin` on PATH, use the short command at the restored shell prompt:
+
+```sh
+herdr-resume --show
+herdr-resume
+```
+
+Preview the command before resuming. Use **Restore pane** only at an empty prompt. The button sends the command and Enter. It cannot detect a partially typed draft. Saved IDs have no timeout and can outlive normal exit. Check the preview if the terminal was reused. Changed terminal IDs, missing folders and deleted conversations can prevent recovery. A reboot ends running jobs and unsaved process state.
 
 ## How to rebuild the sidebar
 
