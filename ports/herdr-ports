@@ -10,7 +10,7 @@ const dir = path.join(homedir(), ".local/state/herdr-ports");
 const socket = path.join(dir, "control.sock");
 const policy = path.join(dir, "agents.json");
 const usage =
-  "herdr-ports list [--json] | start MACHINE REMOTE [LOCAL] | stop LOCAL | allow MACHINE | deny MACHINE | instruct MACHINE";
+  "herdr-ports list [--json] | start MACHINE REMOTE [LOCAL] [--description TEXT] | describe LOCAL TEXT | stop LOCAL | allow MACHINE | deny MACHINE | instruct MACHINE";
 const fail = (msg) => {
   throw new Error(msg);
 };
@@ -18,6 +18,13 @@ function port(value, min = 1) {
   if (!/^[1-9]\d{0,4}$/.test(String(value)) || +value < min || +value > 65535)
     fail("Expected a port from " + min + " to 65535");
   return +value;
+}
+function description(value = "") {
+  if (typeof value !== "string") fail("Expected a service description");
+  const text = value.trim();
+  if (text.length > 60 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value))
+    fail("Use a single-line service description of up to 60 characters");
+  return text;
 }
 function sshArgs(target, remote, local, control) {
   if (
@@ -68,9 +75,16 @@ function request(address, labels) {
   if (!match || labels?.ports !== "request") fail("Invalid request");
   const parts = (labels.forward || "").split(":");
   if (parts.length > 2) fail("Expected REMOTE[:LOCAL] or stop:LOCAL");
-  return parts[0] === "stop"
-    ? ["stop", match[1], port(parts[1], 1024)]
-    : ["start", match[1], port(parts[0]), port(parts[1] ?? parts[0], 1024)];
+  if (parts[0] === "stop") return ["stop", match[1], port(parts[1], 1024)];
+  const args = [
+    "start",
+    match[1],
+    port(parts[0]),
+    port(parts[1] ?? parts[0], 1024),
+  ];
+  if (labels["port-description"] !== undefined)
+    args.push(labels["port-description"]);
+  return args;
 }
 class Manager {
   constructor(allowed = [], save = () => {}) {
@@ -78,7 +92,7 @@ class Manager {
     this.save = save;
     this.active = new Map();
   }
-  async handle([op, name, a, b, ...extra], machines, agent = false) {
+  async handle([op, name, a, b, label, ...extra], machines, agent = false) {
     const m = machines.find(
       (x) => x.name === name && !x.via && x.target && x.id,
     );
@@ -95,6 +109,12 @@ class Manager {
       };
     if (agent && (!m || !this.allowed.has(identity(m))))
       fail("Agent requests disabled");
+    if (op === "describe" && !agent) {
+      const entry = this.active.get(port(name, 1024));
+      if (!entry) fail("No matching forward");
+      entry.row.description = description(a);
+      return "Updated " + entry.row.local;
+    }
     if (op === "stop") {
       const entry = this.active.get(port(agent ? a : name, 1024));
       if (
@@ -119,7 +139,8 @@ class Manager {
     }
     if (op !== "start" || extra.length) fail(usage);
     const remote = port(a),
-      local = port(b ?? a, 1024);
+      local = port(b ?? a, 1024),
+      service = description(label);
     const old = this.active.get(local);
     if (old) {
       if (old.owner === identity(m) && old.row.remote === remote)
@@ -136,7 +157,9 @@ class Manager {
       fail("Agent limit reached");
     const entry = {
       owner: identity(m),
-      row: { name, local, remote, agent, state: "Connecting" },
+      row: {
+        name, local, remote, agent, description: service, state: "Connecting",
+      },
     };
     this.active.set(local, entry);
     entry.ready = this.launch(entry, m.target).catch((e) => {
@@ -265,7 +288,14 @@ async function serve() {
         if (!machine || !manager.allowed.has(identity(machine))) continue;
         const { labels } = await hc("get", address);
         if (labels?.ports !== "request") continue;
-        await hc("label", address, "ports=", "forward=", "port-result=pending");
+        await hc(
+          "label",
+          address,
+          "ports=",
+          "forward=",
+          "port-description=",
+          "port-result=pending",
+        );
         let result;
         try {
           result = await manager.handle(
@@ -307,7 +337,9 @@ async function serve() {
       try {
         const args = JSON.parse(data);
         const machines =
-          args[0] === "stop" ? [] : (await hc("machine", "ls")).machines;
+          ["stop", "describe"].includes(args[0])
+            ? []
+            : (await hc("machine", "ls")).machines;
         const machine = machines.find((m) => m.name === args[1]);
         const value =
           args[0] === "instruct"
@@ -331,17 +363,30 @@ async function serve() {
   });
 }
 function cli(args) {
-  const json = args.at(-1) === "--json";
-  const command = [...args];
-  if (command.at(-1) === "--json") command.pop();
+  const flag = args[0] === "start" ? args.indexOf("--description", 3) : -1;
+  const lastIsDescription =
+    (args[0] === "describe" && args.length === 3) ||
+    (flag !== -1 && flag + 2 === args.length);
+  const json = args.at(-1) === "--json" && !lastIsDescription;
+  const command = json ? args.slice(0, -1) : [...args];
   if (!command.length) command.push("list");
+  if (flag !== -1) {
+    if (![3, 4].includes(flag) || flag + 2 !== command.length) fail(usage);
+    const label = description(command[flag + 1]);
+    command.splice(flag);
+    if (flag === 3) command.push(command[2]);
+    command.push(label);
+  } else if (command[0] === "start" && command.length > 4) fail(usage);
+  if (command[0] === "describe" && command.length === 3)
+    command[2] = description(command[2]);
   if (
-    !["list", "start", "stop", "allow", "deny", "instruct"].includes(
+    !["list", "start", "describe", "stop", "allow", "deny", "instruct"].includes(
       command[0],
     ) ||
     !{
       list: [1],
-      start: [3, 4],
+      start: [3, 4, 5],
+      describe: [3],
       stop: [2],
       allow: [2],
       deny: [2],
@@ -378,7 +423,8 @@ function cli(args) {
               " → " +
               r.name +
               ":" +
-              r.remote,
+              r.remote +
+              (r.description ? "  " + r.description : ""),
           )
           .join("\n") || "No forwards",
       );

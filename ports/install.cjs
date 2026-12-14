@@ -29,12 +29,16 @@ function plan() {
       throw Error("Unexpected local edits or incompatible version in " + file);
     files.set(file, body);
   }
-  for (const f of ["layouts/mars-corp.json", "mods/tabs-plus/main.js"]) {
-    const base = read(path.join(__dirname, "../session-history", f));
-    const file = path.join(app, f);
-    if (!read(file)) throw Error("Install Session History first");
-    const template = require("../layout.cjs").preserveHandlers(f,read(file),base);
-    add(file, withPorts(f, template), template);
+  if (fs.existsSync(path.join(app, "layouts/mars-corp.json"))) {
+    for (const f of ["layouts/mars-corp.json", "mods/tabs-plus/main.js"]) {
+      const base = read(path.join(__dirname, "../session-history", f));
+      const file = path.join(app, f);
+      if (!read(file)) throw Error("Install Session History first");
+      const template = require("../layout.cjs").preserveHandlers(f, read(file), base);
+      add(file, withPorts(f, template), template);
+    }
+  } else if (!previous[bin] || !previous[path.join(app, "mods/ports/main.js")]) {
+    throw Error("Install Session History first");
   }
   for (const f of ["main.js", "mod.json", "instruct.sh"])
     add(

@@ -72,6 +72,51 @@ test("permission follows identity, duplicate requests share a tunnel and stops a
   await call(["deny", "alpha"], false);
   await assert.rejects(call(req), /disabled/);
 });
+test("forwards show their own optional service description and can be renamed", async () => {
+  const manager = new Manager();
+  let launches = 0;
+  manager.launch = async () => ++launches;
+  const list = async () => (await manager.handle(["list"], machines)).rows;
+
+  await manager.handle(["start", "alpha", 8080, 18080, "  Eval dashboard  "], machines);
+  await manager.handle(["allow", "alpha"], machines);
+  const agentRequest = request("alpha/t4", {
+    ...labels,
+    forward: "8080:18081",
+    "port-description": "Alex's preview",
+  });
+  await manager.handle(agentRequest, machines, true);
+  await manager.handle(["start", "beta", 8080], machines);
+  assert.deepEqual((await list()).map((row) => row.description), [
+    "Eval dashboard",
+    "Alex's preview",
+    "",
+  ]);
+
+  await manager.handle(["describe", "18080", "Nightly evals"], []);
+  await manager.handle(["describe", "18081", ""], []);
+  await manager.handle(agentRequest, machines, true);
+  assert.deepEqual((await list()).map((row) => row.description), ["Nightly evals", "", ""]);
+  assert.equal(launches, 3);
+  await assert.rejects(manager.handle(["describe", "12345", "Missing"], []), /No matching/);
+  await assert.rejects(
+    manager.handle(["describe", "alpha", 18081], machines, true),
+    /describe LOCAL/,
+  );
+  for (const invalid of ["x".repeat(61), "two\nlines", "terminal\u001bcontrol"]) {
+    await assert.rejects(
+      manager.handle(["describe", "18080", invalid], []),
+      /single-line service description/,
+    );
+    await assert.rejects(
+      manager.handle(["start", "alpha", 8080, 18082, invalid], machines),
+      /single-line service description/,
+    );
+  }
+  assert.equal((await list())[0].description, "Nightly evals");
+  assert.equal((await list()).length, 3);
+});
+
 test("failed launches free ports and disconnected hosts can retry", async () => {
   const m = new Manager(),
     args = ["start", "alpha", 3000];
@@ -87,6 +132,76 @@ test("failed launches free ports and disconnected hosts can retry", async () => 
   m.launch = async () => "ok";
   assert.equal(await m.handle(args, machines), "ok");
 });
+test("Ports cards show labels and send edits and new labels through the CLI", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../mods/ports/main.js"), "utf8")
+    .replace(/^import .*$/gm, "")
+    .replace("export default class Ports", "return class Ports");
+  const clicks = new Map();
+  const text = [];
+  const element = () => {
+    let id;
+    const proxy = new Proxy({}, {
+      get: (_, method) => (...args) => {
+        if (method === "id") id = args[0];
+        if (method === "on_click") clicks.set(id, args[0]);
+        if (method === "when" && args[0]) args[1](proxy);
+        if (method === "child" && typeof args[0] === "string") text.push(args[0]);
+        return proxy;
+      },
+    });
+    return proxy;
+  };
+  const InputState = {
+    new() {
+      let value = "";
+      return { on() {}, value: () => value, set_value: (next) => { value = next; } };
+    },
+  };
+  const Ports = Function(
+    "View", "div", "h_flex", "v_flex", "InputState", "Input",
+    "theme", "spaces", "checking", source,
+  )(class {}, element, element, element, InputState, { new: element },
+    () => ({}), () => [{ id: "space", machine: "alpha", active: true }], () => true);
+  const view = new Ports();
+  const calls = [];
+  const cx = { notify() {}, write_to_clipboard: (command) => calls.push(command) };
+  view.init({}, cx);
+  view.update = (_cx, args, onSuccess) => {
+    if (args) calls.push(args);
+    onSuccess?.();
+  };
+  view.data = {
+    machines: [{ name: "alpha", allowed: true, state: "connected" }],
+    rows: [
+      { name: "alpha", local: 18080, remote: 8080, state: "Listening", description: "Eval dashboard" },
+      { name: "alpha", local: 18081, remote: 8081, state: "Listening" },
+    ],
+  };
+  function click(id) {
+    clicks.clear();
+    view.render(cx);
+    assert.ok(clicks.has(id), id);
+    clicks.get(id)({}, cx);
+  }
+  click("label-18081");
+  assert.ok(text.includes("Eval dashboard"));
+  assert.ok(text.includes("Mac :18081 → alpha:8081"));
+  view.editDescription.set_value("Metrics");
+  click("save-label-18081");
+  view.remote.set_value("8080");
+  view.description.set_value("Alex's preview");
+  click("start");
+  click("request");
+  assert.deepEqual(calls.slice(0, 2), [
+    ["describe", "18081", "Metrics"],
+    ["start", "alpha", "8080", "8080", "--description", "Alex's preview"],
+  ]);
+  // Parse the copied command's arguments without invoking hc.
+  const shell = calls[2].replace(/^~\/\.local\/bin\/hc /, "set -- ") + '\nprintf "%s\\n" "$@"';
+  const args = execFileSync("sh", ["-c", shell], { encoding: "utf8" });
+  assert.ok(args.split("\n").includes("port-description=Alex's preview"));
+});
+
 test("instructions preserve existing content and linked guides on repeat installs", () => {
   fs.mkdirSync(tmp + "/.codex");
   fs.mkdirSync(tmp + "/.gemini");
@@ -120,6 +235,19 @@ test("Ports and Sessions installers converge and reject local edits", () => {
         .readFileSync(root + "mods/tabs-plus/main.js", "utf8")
         .includes('panelButton("' + id + '"'),
     );
-  fs.appendFileSync(root + "mods/ports/main.js", "// local");
+  fs.rmSync(root + "layouts/mars-corp.json");
+  fs.rmSync(root + "mods/tabs-plus/main.js");
+  const manifest = tmp + "/.local/state/herdr-ports/install.json";
+  const managedHashes = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  const panel = root + "mods/ports/main.js";
+  const oldPanel = "// Previously installed version";
+  managedHashes[panel] = require("node:crypto").createHash("sha256")
+    .update(oldPanel).digest("hex");
+  fs.writeFileSync(panel, oldPanel);
+  fs.writeFileSync(manifest, JSON.stringify(managedHashes));
+  assert.deepEqual(ports.plan().map(([file]) => file), [panel, manifest]);
+  ports.plan().forEach(([file, content]) => fs.writeFileSync(file, content));
+  assert.deepEqual(ports.plan(), []);
+  fs.appendFileSync(panel, "// local");
   assert.throws(() => ports.plan(), /local edits/);
 });
