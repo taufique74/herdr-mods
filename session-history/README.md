@@ -55,7 +55,7 @@ herdr-app do layout.show --id panel
 
 ## Browse a remote
 
-Open a Herdr space on the host first. The machine picker selects an existing space and changes the active context. **Current folder** matches the focused terminal’s exact working directory. If Herdr has no live directory, the filter uses the space’s starting folder. **All** shows indexed sessions on the selected machine, including subfolders and other worktrees. Search matches titles, previews, directories, IDs, agent names and models. The agent menu, sort order and collapsed folders affect which rows you see.
+Open a Herdr space on the host first. The machine picker selects an existing space and changes the active context. **Current folder** matches the focused terminal’s exact working directory. If Herdr has no live directory, the filter uses the space’s starting folder. **All** shows indexed sessions on the selected machine, including subfolders and other worktrees. In **Current folder**, search sits inside the folder card. In **All**, it sits above the folder groups and searches across them. Both match titles, previews, directories, IDs, agent names and models. The agent menu, sort order and collapsed folders affect which rows you see.
 
 | Agent | History source | Resume command | Pane recovery |
 | --- | --- | --- | --- |

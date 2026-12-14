@@ -171,11 +171,17 @@ test("sidebar controls filter, group, copy, resume, and switch machines",()=>{
   const remote = {id:"lab/s",machine:"lab"};
   const split = [{tab:"tab",focused:true,cwd:"/repo/"},{tab:"tab",focused:false,cwd:"/branch"}];
   const calls = [], clicks = new Map();
+  const elements = new WeakMap();
+  let searchParent, query = "";
   const cx = {notify(){},write_to_clipboard:text=>calls.push(text)};
   const element = ()=>{
     let id;
     const proxy = new Proxy({}, {get:(_,name)=>(...args)=>{
-      if (name==="id") id = args[0];
+      if (name==="id") {
+        id = args[0];
+        elements.set(proxy,id);
+      }
+      if (name==="child" && elements.get(args[0])==="session-search") searchParent = id;
       if (name==="when" && args[0]) args[1](proxy);
       if (name==="on_click") clicks.set(id,args[0]);
       return proxy;
@@ -184,7 +190,7 @@ test("sidebar controls filter, group, copy, resume, and switch machines",()=>{
   };
   const History = Function("View","spaces","panes","run","checking","theme","InputState","Input","div","h_flex","v_flex",source)(
     class {},()=>[space,remote],()=>split,(...args)=>calls.push(args),()=>true,()=>({}),
-    {new:()=>({on(){},value:()=>""})},{new:element},element,element,element);
+    {new:()=>({on(){},value:()=>query})},{new:element},element,element,element);
   const view = new History();
   view.init({},cx);
   view.render(cx);
@@ -209,7 +215,21 @@ test("sidebar controls filter, group, copy, resume, and switch machines",()=>{
     clicks.get(id)({},cx);
   }
   assert.equal(view.visible().length,1);
+  view.render(cx);
+  assert.equal(searchParent,"folder-body-/repo");
+  query = "no match";
+  searchParent = undefined;
+  view.render(cx);
+  assert.equal(view.visible().length,0);
+  assert.equal(searchParent,"folder-body-/repo");
+
   click("All");
+  searchParent = undefined;
+  view.render(cx);
+  assert.equal(searchParent,"history-list");
+  query = "Linked";
+  assert.equal(view.visible()[0].agent,"agy");
+  query = "";
   assert.equal(view.visible().length,3);
   click("folder-/repo");
   assert.equal(view.visible()[0].agent,"agy");

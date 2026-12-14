@@ -196,7 +196,8 @@ export default class History extends View {
   }
 
   visible(rows = this.filtered()) {
-    return rows.filter(r => !this.collapsed.has(r.cwd)).slice(0,this.limit);
+    return rows.filter(r => !this.collapsed.has(this.scope === "All" ? r.cwd : this.folder))
+      .slice(0,this.limit);
   }
 
   open(row) {
@@ -406,20 +407,29 @@ export default class History extends View {
             .child(button("Resume",()=>this.open(r),true,key+"-resume"))
             .child(button("Copy command",(_e,cx)=>cx.write_to_clipboard(args.join(" ")),false,key+"-copy"))));
     };
-    const counts = new Map();
-    for (const r of rows) counts.set(r.cwd,(counts.get(r.cwd)||0)+1);
-    const visible = this.visible(rows);
+    const search = () => h_flex().id("session-search").h(34).rounded(6).px(9).items_center().bg(t.raised)
+      .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground));
+    const empty = () => div().p(8).text_color(t.muted)
+      .child("No matching sessions. Try All or change the search.");
+    const currentFolder = this.scope === "Current folder" ? this.folder : null;
+    const folderFor = row => currentFolder || row.cwd;
+    const counts = currentFolder ? new Map([[currentFolder,0]]) : new Map();
+    for (const r of rows) {
+      const key = folderFor(r);
+      counts.set(key,(counts.get(key)||0)+1);
+    }
     const groups = new Map();
-    for (const r of visible) {
-      if (!groups.has(r.cwd)) groups.set(r.cwd,[]);
-      groups.get(r.cwd).push(r);
+    for (const r of this.visible(rows)) {
+      const key = folderFor(r);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(r);
     }
     const list = [];
     let remaining = 0;
     for (const [folder,count] of counts) {
       const closed = this.collapsed.has(folder);
       if (!closed) remaining += count;
-      if (!closed && !groups.has(folder)) continue;
+      if (!closed && !currentFolder && !groups.has(folder)) continue;
       list.push(v_flex().flex_none().border(1).border_color(t.border).rounded(8).bg(t.surface)
         .child(h_flex().id("folder-"+folder).bg(t.selected).rounded(7)
           .px(9).py(7).gap(7).items_center().cursor_pointer().hover(s => s.bg(t.hover))
@@ -432,8 +442,10 @@ export default class History extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(600)
             .child(folder))
           .child(div().px(6).rounded(4).bg(t.chrome).text_size(11).child(String(count))))
-        .when(!closed, el => el.child(v_flex().p(5).gap(5)
-          .children(groups.get(folder).map(item)))));
+        .when(!closed, el => el.child(v_flex().id("folder-body-"+folder).p(5).gap(5)
+          .when(!!currentFolder, body => body.child(search()))
+          .children((groups.get(folder) ?? []).map(item))
+          .when(!count && !this.loading && !this.error, body => body.child(empty())))));
     }
     return root.child(v_flex().p(10).gap(7).flex_none().border_b(1).border_color(t.border)
       .child(h_flex().items_center()
@@ -455,17 +467,16 @@ export default class History extends View {
       .when(!!batch, el => el.child(batchPanel()))
       .child(h_flex().gap(2).children(["Current folder","All"].map(scope =>
         button(scope,change(()=>{ this.scope = scope; }),this.scope===scope).flex_1())))
-      .child(h_flex().h(34).rounded(6).px(9).items_center().bg(t.raised)
-        .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground)))
       .child(div().text_size(12).text_color(t.muted).child(this.loading ? "Scanning…" :
         this.error || (this.updated ? "History refreshed · "+age(this.updated) : "")))
       .child(h_flex().items_center()
         .child(div().flex_1().font_weight(550).child(rows.length+" session"+(rows.length===1?"":"s")))
         .child(button(this.oldest ? "Oldest first ↑" : "Last updated ↓",change(()=>{ this.oldest = !this.oldest; })))))
       .child(v_flex().id("history-list").flex_1().min_h(0).overflow_y_scrollbar()
-        .p(10).gap(9).children(list)
-        .when(!rows.length && !this.loading && !this.error, el=>el.child(div().p(12).text_color(t.muted)
-          .child("No matching sessions. Try All or change the search.")))
+        .p(10).gap(9)
+        .when(!currentFolder, el => el.child(search()))
+        .children(list)
+        .when(!currentFolder && !rows.length && !this.loading && !this.error, el => el.child(empty()))
         .when(remaining > this.limit, el => el.child(button("Show more", (_e,cx) => {
           this.limit += 50; cx.notify();
         }))));
