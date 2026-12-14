@@ -52,6 +52,8 @@ export default class Ports extends View {
     this.editDescription.on("submit", (_e, cx) => this.saveDescription(cx));
     for (const input of [this.remote, this.local, this.description])
       input.on("submit", (_e, cx) => this.create(cx));
+    this.listenerSearch = InputState.new({ placeholder: "Search local listeners" });
+    this.listenerSearch.on("change", (_e, cx) => cx.notify());
     this.listeners = [];
     if (!checking()) cx.timer.every(5000, (cx) => this.refresh(cx));
   }
@@ -241,6 +243,17 @@ export default class Ports extends View {
         forwardedPorts.has(row.port)
       ),
     );
+    const query = this.listenerSearch.value().trim().toLowerCase();
+    const terms = query ? query.split(/\s+/) : [];
+    const filtered = query
+      ? listeners.filter((row) => {
+          const details = (
+            "http://" + row.host + ":" + row.port + "/ " + row.command + " PID " + row.pid
+          ).toLowerCase();
+          return terms.every((term) => details.includes(term));
+        })
+      : listeners;
+    const listenerCount = query ? filtered.length + "/" + listeners.length : listeners.length;
     return v_flex()
       .size_full()
       .bg(t.chrome)
@@ -444,17 +457,29 @@ export default class Ports extends View {
             ),
           )
           .child(
-            section("listeners", "Listening on this Mac", listeners.length, (body) =>
+            section("listeners", "Listening on this Mac", listenerCount, (body) =>
               body
-                .when(!listeners.length, (el) =>
+                .child(
+                  h_flex().gap(6).items_center()
+                    .child(input(this.listenerSearch))
+                    .when(!!query, (el) =>
+                      el.child(button("clear-listener-search", "Clear", (cx) => {
+                        this.listenerSearch.set_value("");
+                        cx.notify();
+                      })),
+                    ),
+                )
+                .when(!filtered.length, (el) =>
                   el.child(
                     div().text_color(t.muted).child(
-                      this.listenerStatus || "Checking local TCP listeners…",
+                      listeners.length
+                        ? "No matching listeners"
+                        : this.listenerStatus || "Checking local TCP listeners…",
                     ),
                   ),
                 )
                 .children(
-                  listeners.map((row) => {
+                  filtered.map((row) => {
                     const endpoint = row.host + ":" + row.port;
                     const url = "http://" + endpoint;
                     return v_flex()

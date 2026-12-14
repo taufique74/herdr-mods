@@ -253,6 +253,33 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
     text.length = 0;
     view.render(cx);
   }
+  view.listenerSearch.set_value("NODE 17814");
+  render();
+  assert.ok(text.includes("1/5"));
+  assert.ok(text.includes("127.0.0.1:17814"));
+  assert.ok(!text.includes("127.0.0.1:18082"));
+  assert.ok(clicks.has("stop-18080"));
+
+  view.listenerSearch.set_value("http://[::1]:17815/");
+  render();
+  assert.ok(text.includes("1/5"));
+  assert.ok(text.includes("[::1]:17815 · All interfaces"));
+  assert.ok(!text.includes("127.0.0.1:17814"));
+
+  view.listenerSearch.set_value("pid 43");
+  render();
+  assert.ok(text.includes("127.0.0.1:18082"));
+  assert.ok(!text.includes("127.0.0.1:18080"));
+
+  view.listenerSearch.set_value("no such service");
+  render();
+  assert.ok(text.includes("0/5"));
+  assert.ok(text.includes("No matching listeners"));
+  click("clear-listener-search");
+  render();
+  assert.ok(text.includes("127.0.0.1:17814"));
+  assert.ok(!text.includes("No matching listeners"));
+
   click("toggle-listeners");
   render();
   assert.equal(preferences.get("ports.collapsed.listeners"), true);

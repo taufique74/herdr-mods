@@ -4,7 +4,7 @@ Open **Ports** beside **Sessions** in Herdr Desktop. Pick the machine running yo
 
 **Listening on this Mac** lists the TCP listeners visible to your macOS account, including servers started by agents, other apps and background services. It refreshes every five seconds and shows each process name, PID and listening address. Use **Open HTTP** or **Copy URL** for a web server. Herdr uses loopback for listeners bound to all interfaces and makes no requests until you open a URL. SSH forwards managed by this panel appear under **Active forwards**. The listener list reflects current activity, so a preview disappears after its server stops.
 
-Click either section header to collapse or expand its list. Herdr remembers each setting.
+Click either section header to collapse or expand its list. Herdr remembers each setting. Search local listeners by port, address, process name or PID.
 
 ## Install on a Mac
 
