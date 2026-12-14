@@ -345,7 +345,7 @@ export default class History extends View {
       .hover(s => s.bg(t.hover)).on_click(action).child(div().truncate().child(label));
     const batch = this.batch;
     const progress = batch?.pending && batch.progress ? this.restoreProgress(batch) : batch?.result;
-    const batchPanel = () => v_flex().gap(5).rounded(6).bg(t.raised).p(8)
+    const batchPanel = () => v_flex().gap(5).rounded(6).border(1).border_color(t.border).bg(t.surface).p(8)
       .child(div().text_size(12).font_weight(550).child("Restore on "+(machine || "This computer")))
       .when(batch.pending && !progress, el => el.child(div().text_size(12).text_color(t.muted)
         .child("Checking saved panes…")))
@@ -386,7 +386,7 @@ export default class History extends View {
       const expanded = this.expanded === key;
       const args = resumeArgs(r);
       const meta = [labels[r.agent],r.steps ? r.steps+" steps" : "",age(r.time),r.model].filter(Boolean);
-      return v_flex().id(key).flex_none().px(12).py(9).gap(4).border_b(1).border_color(t.border)
+      return v_flex().id(key).flex_none().px(9).py(8).gap(4).rounded(6).bg(t.chrome)
         .hover(s => s.bg(t.hover))
         .child(h_flex().items_center().gap(4)
           .child(div().id(key+"-title").flex_1().min_w(0).truncate().font_weight(550).cursor_pointer()
@@ -420,18 +420,22 @@ export default class History extends View {
       const closed = this.collapsed.has(folder);
       if (!closed) remaining += count;
       if (!closed && !groups.has(folder)) continue;
-      list.push(h_flex().id("folder-"+folder).bg(t.raised).px(12).py(7).gap(6).flex_none().items_center()
-        .cursor_pointer().on_click((_e,cx) => {
-          if (closed) this.collapsed.delete(folder);
-          else this.collapsed.add(folder);
-          cx.notify();
-        })
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(550)
-          .child(folder))
-        .child(div().text_size(11).text_color(t.muted).child(count + (closed ? "  ›" : "  ⌄"))));
-      if (!closed) list.push(...groups.get(folder).map(item));
+      list.push(v_flex().flex_none().border(1).border_color(t.border).rounded(8).bg(t.surface)
+        .child(h_flex().id("folder-"+folder).bg(t.selected).rounded(7)
+          .px(9).py(7).gap(7).items_center().cursor_pointer().hover(s => s.bg(t.hover))
+          .on_click((_e,cx) => {
+            if (closed) this.collapsed.delete(folder);
+            else this.collapsed.add(folder);
+            cx.notify();
+          })
+          .child(div().w(12).child(closed ? "▸" : "▾"))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(600)
+            .child(folder))
+          .child(div().px(6).rounded(4).bg(t.chrome).text_size(11).child(String(count))))
+        .when(!closed, el => el.child(v_flex().p(5).gap(5)
+          .children(groups.get(folder).map(item)))));
     }
-    return root.child(v_flex().p(10).gap(7).flex_none()
+    return root.child(v_flex().p(10).gap(7).flex_none().border_b(1).border_color(t.border)
       .child(h_flex().items_center()
         .child(div().flex_1().truncate().font_weight(600).child("Agent Session History"))
         .child(button("Refresh", (_e,cx) => { this.refresh(cx); cx.notify(); })))
@@ -459,7 +463,7 @@ export default class History extends View {
         .child(div().flex_1().font_weight(550).child(rows.length+" session"+(rows.length===1?"":"s")))
         .child(button(this.oldest ? "Oldest first ↑" : "Last updated ↓",change(()=>{ this.oldest = !this.oldest; })))))
       .child(v_flex().id("history-list").flex_1().min_h(0).overflow_y_scrollbar()
-        .children(list)
+        .p(10).gap(9).children(list)
         .when(!rows.length && !this.loading && !this.error, el=>el.child(div().p(12).text_color(t.muted)
           .child("No matching sessions. Try All or change the search.")))
         .when(remaining > this.limit, el => el.child(button("Show more", (_e,cx) => {

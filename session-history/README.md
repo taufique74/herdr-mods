@@ -1,6 +1,6 @@
 # Session History
 
-Open **Sessions** beside **Files** and **Changes** in Herdr + Transfers. Select a machine, choose **All** and refresh to see its indexed conversations. Clicking a title or preview opens a new tab in the saved directory with the exact session ID. Press Enter to open the first visible result. Expand a row to see its ID, directory and **Copy command**.
+Open **Sessions** beside **Files** and **Changes** in Herdr + Transfers. Select a machine, choose **All** and refresh to see its indexed conversations. Clicking a title or preview opens a new tab in the saved directory with the exact session ID. Press Enter to open the first visible result. Click a folder header to collapse or expand its group. Expand a conversation row to see its ID, directory and **Copy command**.
 
 ## Install on the desktop
 
