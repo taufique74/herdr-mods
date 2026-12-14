@@ -4,9 +4,11 @@ Open **Ports** beside **Sessions** in Herdr Desktop. Pick the machine running yo
 
 **Listening on this Mac** lists the TCP listeners visible to your macOS account, including servers started by agents, other apps and background services. It refreshes every five seconds and shows each process name, PID and listening address. Use **Open HTTP** or **Copy URL** for a web server. Herdr uses loopback for listeners bound to all interfaces and makes no requests until you open a URL. SSH forwards managed by this panel appear under **Active forwards**. The listener list reflects current activity, so a preview disappears after its server stops.
 
+Click either section header to collapse or expand its list. Herdr remembers each setting.
+
 ## Install on a Mac
 
-If Ports is already installed and available in your layout, run `node ports/install.cjs --dry-run` and then `node ports/install.cjs` from the repository root to update it. Allow for a brief interruption. Updating the service closes active tunnels, which you can reopen from the panel.
+If Ports is already installed and available in your layout, run `node ports/install.cjs --dry-run` and then `node ports/install.cjs` from the repository root to update it. When an update changes the forwarding service or its launch configuration, the installer restarts it and closes active tunnels. Reopen them from the panel.
 
 You need access to this repository, a logged-in macOS desktop, Node 22.13+, OpenSSH and Herdr. Tested with Desktop 0.1.21 and Core 0.1.23. Use the default configuration path. Set up each machine in Herdr with an SSH target that works without prompts. The service uses your Mac SSH configuration and known hosts. Custom command transports and interactive logins are unsupported.
 

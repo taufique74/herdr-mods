@@ -157,9 +157,10 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
       return { on() {}, value: () => value, set_value: (next) => { value = next; } };
     },
   };
+  const preferences = new Map();
   const Ports = Function(
     "View", "div", "h_flex", "v_flex", "InputState", "Input",
-    "theme", "spaces", "checking", "exec", source,
+    "theme", "spaces", "checking", "exec", "shared", "setShared", source,
   )(class {}, element, element, element, InputState, { new: element },
     () => ({}), () => [{ id: "space", machine: "alpha", active: true }],
     () => false,
@@ -167,7 +168,9 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
       assert.equal(command, "/usr/sbin/lsof");
       assert.deepEqual(args, ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcnt"]);
       return scan;
-    });
+    },
+    (key) => preferences.get(key),
+    (key, value) => preferences.set(key, value));
   const view = new Ports();
   const calls = [];
   let pending;
@@ -236,13 +239,34 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
     "http://[::1]:17815",
   ]);
   assert.equal(view.listeners.length, 6);
-  assert.ok(text.includes("Listening on this Mac · 5"));
+  assert.ok(text.includes("Listening on this Mac"));
+  assert.ok(text.includes("5"));
   assert.ok(text.includes("node · PID 42"));
   assert.ok(text.includes("127.0.0.1:17815 · All interfaces"));
   assert.ok(text.includes("[fe80::1%en0]:17816"));
   assert.ok(!text.includes("127.0.0.1:18080"));
   assert.ok(clicks.has("stop-18080"));
   assert.ok(!clicks.has("local-stop-42-IPv4-127.0.0.1-17814"));
+
+  function render() {
+    clicks.clear();
+    text.length = 0;
+    view.render(cx);
+  }
+  click("toggle-listeners");
+  render();
+  assert.equal(preferences.get("ports.collapsed.listeners"), true);
+  assert.ok(text.includes("Listening on this Mac"));
+  assert.ok(!text.includes("127.0.0.1:17814"));
+  assert.ok(clicks.has("stop-18080"));
+
+  click("toggle-forwards");
+  click("toggle-listeners");
+  render();
+  assert.equal(preferences.get("ports.collapsed.forwards"), true);
+  assert.ok(!clicks.has("stop-18080"));
+  assert.ok(text.includes("127.0.0.1:17814"));
+  click("toggle-forwards");
 
   scan = { code: 1, stderr: "", stdout: "" };
   click("refresh");
@@ -257,7 +281,8 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   await pending;
   view.render(cx);
   assert.ok(text.includes("Could not list local TCP listeners"));
-  assert.ok(text.includes("Active forwards · 2"));
+  assert.ok(text.includes("Active forwards"));
+  assert.ok(text.includes("2"));
 });
 
 test("instructions preserve existing content and linked guides on repeat installs", () => {
