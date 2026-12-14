@@ -216,15 +216,16 @@ export default class History extends View {
   }
 
   restore(target, cx) {
-    if (!target || this.sending || this.recoveryTarget() !== target) return;
-    this.sending = true;
+    if (!target || this.sending?.has(target) || this.recoveryTarget() !== target) return;
+    this.sending ??= new Set();
+    this.sending.add(target);
     cx.spawn(async cx => {
       try {
         if (target !== this.recoveryTarget()) return;
         const result = await hc(["send",target,"~/.local/bin/herdr-resume"]);
         if (result.code !== 0) this.error = "Couldn’t send restore command. Check the shell.";
       } catch { this.error = "Couldn’t reach the selected terminal."; }
-      finally { this.sending = false; cx.notify(); }
+      finally { this.sending.delete(target); cx.notify(); }
     });
     cx.notify();
   }
@@ -257,36 +258,60 @@ export default class History extends View {
   restoreSaved(batch,cx) {
     if (!this.currentBatch(batch) || batch.pending || !batch.rows?.length) return;
     batch.pending = true;
-    const rows = batch.rows;
+    batch.progress = new Map(batch.rows.map(row => [row.address,"checking"]));
     cx.spawn(async cx => {
-      let sent = 0, skipped = 0, failed = 0;
-      for (const row of rows) {
+      for (const row of batch.rows) {
         if (!this.currentBatch(batch)) return;
-        const present = () => candidatePanes(batch.machine).some(p =>
-          p.pane === row.pane && p.tab === row.tab && p.address === row.address);
-        if (!present()) { skipped++; continue; }
-        try {
-          const fresh = await inspectPane(row,batch.machine);
-          if (!this.currentBatch(batch)) return;
-          if (!fresh || !present() || fresh.pid !== row.pid || fresh.created !== row.created ||
-              fresh.saved !== row.saved || fresh.prompt !== row.prompt) { skipped++; continue; }
-          // Recheck the saved record inside the shell too. A record written after
-          // confirmation must not turn this action into a different conversation.
-          const command = 'if [ "$("$HOME/.local/bin/herdr-resume" --show)" = ' +
-            shellQuote(row.saved) + ' ]; then "$HOME/.local/bin/herdr-resume"; fi';
-          const result = await hc(["send",row.address,command,...(fresh.idle ? ["--if","idle"] : [])]);
-          if (result.code === 0) sent++;
-          else failed++;
-        } catch { failed++; }
+        const result = await this.sendSavedPane(row,batch,cx);
+        if (!this.currentBatch(batch)) return;
+        batch.progress.set(row.address,result);
+        cx.notify();
       }
-      if (!this.currentBatch(batch)) return;
-      batch.rows = [];
-      batch.result = [sent+" sent", skipped ? skipped+" changed or no longer ready" : "",
-        failed ? failed+" failed" : ""].filter(Boolean).join(" · ");
+      batch.result = this.restoreProgress(batch);
       batch.pending = false;
       cx.notify();
     });
     cx.notify();
+  }
+
+  async sendSavedPane(row,batch,cx) {
+    const present = () => candidatePanes(batch.machine).some(p =>
+      p.pane === row.pane && p.tab === row.tab && p.address === row.address);
+    if (!present()) return "skipped";
+    try {
+      const fresh = await inspectPane(row,batch.machine);
+      if (!this.currentBatch(batch) || !fresh || !present() || fresh.pid !== row.pid ||
+          fresh.created !== row.created || fresh.saved !== row.saved || fresh.prompt !== row.prompt)
+        return "skipped";
+      // Recheck the saved record in the shell in case the command was queued.
+      const command = 'if [ "$("$HOME/.local/bin/herdr-resume" --show)" = ' +
+        shellQuote(row.saved) + ' ]; then "$HOME/.local/bin/herdr-resume"; fi';
+      batch.progress.set(row.address,"sending");
+      cx.notify();
+      const result = await hc(["send",row.address,command,...(fresh.idle ? ["--if","idle"] : [])]);
+      return result.code === 0 ? "sent" : "failed";
+    } catch { return "failed"; }
+  }
+
+  restoreProgress(batch) {
+    const live = new Map(panes().map(p => [p.pane,p]));
+    const names = {claude:["claude","claude-code"], codex:["codex"], agy:["agy","antigravity","antigravity-cli"]};
+    const counts = {checking:0,sending:0,sent:0,skipped:0,failed:0,resumed:0};
+    for (const row of batch.rows) {
+      const progress = batch.progress.get(row.address);
+      const pane = live.get(row.pane);
+      const agent = names[row.agent];
+      const resumed = (progress === "sending" || progress === "sent") &&
+        pane?.terminal === row.address && pane.tab === row.tab && pane.program?.shell === false &&
+        (agent.includes(pane.program.key) || (pane.program.agent && agent.includes(pane.app)));
+      counts[resumed ? "resumed" : progress]++;
+    }
+    return {
+      pending:counts.checking + counts.sending,
+      text:[counts.resumed ? counts.resumed+" resumed" : "", counts.sent ? counts.sent+" sent" : "",
+        counts.skipped ? counts.skipped+" changed or no longer ready" : "",
+        counts.failed ? counts.failed+" failed" : ""].filter(Boolean).join(" · "),
+    };
   }
 
   render(cx) {
@@ -319,22 +344,25 @@ export default class History extends View {
       .bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.muted)
       .hover(s => s.bg(t.hover)).on_click(action).child(div().truncate().child(label));
     const batch = this.batch;
+    const progress = batch?.pending && batch.progress ? this.restoreProgress(batch) : batch?.result;
     const batchPanel = () => v_flex().gap(5).rounded(6).bg(t.raised).p(8)
       .child(div().text_size(12).font_weight(550).child("Restore on "+(machine || "This computer")))
-      .when(batch.pending, el => el.child(div().text_size(12).text_color(t.muted)
-        .child(batch.rows ? "Sending restore commands…" : "Checking saved panes…")))
-      .when(!batch.pending && !!batch.result, el => el.child(div().text_size(12).child(batch.result)))
+      .when(batch.pending && !progress, el => el.child(div().text_size(12).text_color(t.muted)
+        .child("Checking saved panes…")))
+      .when(!!progress, el => el.child(div().text_size(12).text_color(t.muted)
+        .child([progress?.text, progress?.pending ? progress.pending+" pending" : ""]
+          .filter(Boolean).join(" · "))))
       .when(!batch.pending && !batch.result && !batch.rows?.length, el => el.child(div().text_size(12)
         .text_color(t.muted).child("No saved conversations at a verified empty prompt.")))
-      .when(!!batch.rows?.length, el => el.child(v_flex().id("saved-pane-list").max_h(144).overflow_y_scrollbar()
+      .when(!progress && !!batch.rows?.length, el => el.child(v_flex().id("saved-pane-list").max_h(144).overflow_y_scrollbar()
         .children(batch.rows.map(row => h_flex().id("saved-"+row.address).gap(6).py(3).items_center()
           .tooltip(row.address+" · "+row.folder)
           .child(div().min_w(0).flex_1().truncate().text_size(12).child(row.label))
           .child(div().text_size(11).text_color(t.muted).child(labels[row.agent]))))))
-      .when(!batch.pending, el => el.child(h_flex().gap(5)
-        .when(!!batch.rows?.length, b => b.child(button("Restore "+batch.rows.length, (_e,cx) =>
+      .when(!batch.pending || (!!progress && !progress.pending), el => el.child(h_flex().gap(5)
+        .when(!progress && !!batch.rows?.length, b => b.child(button("Restore "+batch.rows.length, (_e,cx) =>
           this.restoreSaved(batch,cx),true,"confirm-restore-saved")))
-        .child(button(batch.result ? "Close" : "Cancel", (_e,cx) => {
+        .child(button(progress ? "Close" : "Cancel", (_e,cx) => {
           this.batch = null;
           cx.notify();
         },false,"close-restore-saved"))));
@@ -416,7 +444,7 @@ export default class History extends View {
         }),s.active,"host-"+s.id)))))
       .when(this.menu==="agent", el=>el.child(h_flex().flex_wrap().children(["",...Object.keys(labels)]
         .map(a=>button(labels[a] || "Any",change(()=>{ this.agent = a; }),a===(this.agent||""),"agent-"+a)))))
-      .when(!!target, el => el.child(button(this.sending ? "Restoring…" : "Restore pane · "+target,
+      .when(!!target, el => el.child(button(this.sending?.has(target) ? "Sending restore command…" : "Restore pane · "+target,
         (_e,cx) => this.restore(target,cx),true)))
       .when(!batch, el => el.child(button("Restore saved panes", (_e,cx) =>
         this.previewSaved(cx),false,"restore-saved")))

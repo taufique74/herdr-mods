@@ -325,7 +325,7 @@ test("batch recovery previews one machine and revalidates every pane before send
   assert.deepEqual(sends[0].slice(0,2),["send","dlbox/t1"]);
   assert.deepEqual(sends[0].slice(-2),["--if","idle"]);
   assert.ok(sends[0][2].includes("bob'\\''s"));
-  assert.equal(view.batch.result,"1 sent · 2 changed or no longer ready");
+  assert.deepEqual(view.batch.result,{pending:0,text:"1 sent · 2 changed or no longer ready"});
 
   view.previewSaved(cx);
   await jobs.shift();
@@ -335,4 +335,23 @@ test("batch recovery previews one machine and revalidates every pane before send
   local.active = true;
   await jobs.shift();
   assert.equal(sends.length,1);
+});
+
+
+test("batch shows a live resumed agent while Core is still acknowledging the send",()=>{
+  const source = fs.readFileSync(path.join(__dirname,"../mods/session-history/main.js"),"utf8")
+    .replace(/^import .*$/gm,"").replace("export default class History","return class History");
+  const pane = {pane:"p1",tab:"tab",terminal:"dlbox/t1",program:{shell:true}};
+  const History = Function("View","panes",source)(class {},()=>[pane]);
+  const view = new History();
+  const batch = {
+    pending:true,
+    rows:[{pane:"p1",tab:"tab",address:"dlbox/t1",agent:"codex"}],
+    progress:new Map([["dlbox/t1","sending"]]),
+  };
+  assert.deepEqual(view.restoreProgress(batch),{pending:1,text:""});
+  pane.program = {shell:false,key:"codex"};
+  assert.deepEqual(view.restoreProgress(batch),{pending:0,text:"1 resumed"});
+  pane.terminal = "dlbox/t2";
+  assert.deepEqual(view.restoreProgress(batch),{pending:1,text:""});
 });
