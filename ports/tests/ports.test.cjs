@@ -164,7 +164,13 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   )(class {}, element, element, element, InputState, { new: element },
     () => ({}), () => [{ id: "space", machine: "alpha", active: true }],
     () => false,
-    async (command, args) => {
+    async (command, args, options) => {
+      if (options.on) {
+        assert.equal(command, "sh");
+        assert.equal(args[0], "-c");
+        assert.ok(args[1].includes("exec ss -H -ltnp"));
+        return remoteScans[options.on];
+      }
       assert.equal(command, "/usr/sbin/lsof");
       assert.deepEqual(args, ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcnt"]);
       return scan;
@@ -174,6 +180,20 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   const view = new Ports();
   const calls = [];
   let pending;
+  let finishAlpha;
+  const remoteScans = {
+    alpha: new Promise((resolve) => { finishAlpha = resolve; }),
+    beta: {
+      code: 0,
+      stderr: "",
+      stdout: [
+        "ss",
+        'LISTEN 0 4096 127.0.0.1:6800 0.0.0.0:* users:(("MainThread",pid=33245,fd=50))',
+        "LISTEN 0 4096 *:5432 *:*",
+        "LISTEN 0 4096 :::8443 :::*",
+      ].join("\n"),
+    },
+  };
   let scan = {
     code: 0,
     stderr: "",
@@ -200,7 +220,10 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
     onSuccess?.();
   };
   view.data = {
-    machines: [{ name: "alpha", allowed: true, state: "connected" }],
+    machines: [
+      { name: "alpha", allowed: true, state: "connected" },
+      { name: "beta", allowed: false, state: "connected" },
+    ],
     rows: [
       { name: "alpha", local: 18080, remote: 8080, state: "Listening", description: "Eval dashboard" },
       { name: "alpha", local: 18081, remote: 8081, state: "Listening" },
@@ -230,6 +253,36 @@ test("Ports shows local listener addresses and keeps tunnel controls separate", 
   const args = execFileSync("sh", ["-c", shell], { encoding: "utf8" });
   assert.ok(args.split("\n").includes("port-description=Alex's preview"));
 
+  const staleAlpha = pending;
+  click("host-beta");
+  await pending;
+  clicks.clear();
+  text.length = 0;
+  view.render(cx);
+  assert.ok(text.includes("Listening on beta"));
+  assert.ok(text.includes("127.0.0.1:6800"));
+  assert.ok(text.includes("MainThread · PID 33245"));
+  assert.ok(text.includes("*:5432 · All interfaces"));
+  assert.ok(text.includes("[::]:8443"));
+  assert.ok(text.includes("Process unavailable"));
+  assert.ok(![...clicks.keys()].some((id) => id?.startsWith("local-open")));
+  click("use-port-33245-127.0.0.1-6800");
+  assert.equal(view.remote.value(), "6800");
+
+  finishAlpha({ code: 0, stderr: "", stdout: "lsof\np99\ncnode\nf4\ntIPv4\nn127.0.0.1:9999\n" });
+  await staleAlpha;
+  assert.ok(view.listeners.some((row) => row.port === 6800));
+  assert.ok(!view.listeners.some((row) => row.port === 9999));
+
+  remoteScans.alpha = { code: 127, stderr: "", stdout: "" };
+  click("host-alpha");
+  await pending;
+  text.length = 0;
+  view.render(cx);
+  assert.ok(text.includes("Install ss or lsof on alpha to list TCP listeners"));
+  assert.ok(!text.includes("127.0.0.1:6800"));
+
+  click("host-local");
   await pending;
   text.length = 0;
   click("local-open-42-IPv4-127.0.0.1-17814");

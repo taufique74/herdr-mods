@@ -2,9 +2,11 @@
 
 Open **Ports** beside **Sessions** in Herdr Desktop. Pick the machine running your web app, enter its port and click **Forward**. Leave the Mac port blank to use the same number. Enter a short service label such as **Eval dashboard** to identify the forward in the list. Use **Add label** or **Rename** on an existing card. Save an empty label to clear it. If two machines serve on 8080, use 18080 on the Mac for the second one. **Open**, **Copy URL** and **Stop** work across all machines. Stopping a tunnel leaves the remote app running.
 
-**Listening on this Mac** lists the TCP listeners visible to your macOS account, including servers started by agents, other apps and background services. It refreshes every five seconds and shows each process name, PID and listening address. Use **Open HTTP** or **Copy URL** for a web server. Herdr uses loopback for listeners bound to all interfaces and makes no requests until you open a URL. SSH forwards managed by this panel appear under **Active forwards**. The listener list reflects current activity, so a preview disappears after its server stops.
+The machine picker also controls whose TCP listeners you see. Select **This Mac** for listeners visible to your macOS account or a connected machine such as **dlbox** for its listeners. The list refreshes every five seconds and shows the address, process name and PID when the machine reports them. Herdr runs `ss` or `lsof` on the selected remote machine through Herdr Core. This needs no extra daemon or elevated privileges.
 
-Click either section header to collapse or expand its list. Herdr remembers each setting. Search local listeners by port, address, process name or PID.
+Use **Open HTTP** or **Copy URL** for a local web server. For a remote listener, **Use port** fills in the **Remote port** field. Click **Forward** to create a tunnel. SSH forwards managed by this panel appear under **Active forwards**, which always lists forwards from all machines. The listener list reflects current activity, so a preview disappears after its server stops.
+
+Click either section header to collapse or expand its list. Herdr remembers each setting. Search listeners by port, address, process name or PID.
 
 ## Install on a Mac
 
