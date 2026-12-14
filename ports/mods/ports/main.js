@@ -7,7 +7,12 @@ export default class Ports extends View {
     this.data = { machines: [], rows: [] };
     this.remote = InputState.new({ placeholder: "Remote port" });
     this.local = InputState.new({ placeholder: "Mac · same" });
-    for (const input of [this.remote, this.local])
+    this.description = InputState.new({
+      placeholder: "Service label (optional)",
+    });
+    this.editDescription = InputState.new({ placeholder: "Service label" });
+    this.editDescription.on("submit", (_e, cx) => this.saveDescription(cx));
+    for (const input of [this.remote, this.local, this.description])
       input.on("submit", (_e, cx) => this.create(cx));
     if (!checking()) cx.timer.every(5000, (cx) => this.update(cx));
   }
@@ -22,14 +27,28 @@ export default class Ports extends View {
       cx.notify();
       return;
     }
-    this.update(cx, [
+    const args = [
       "start",
       this.name,
       remote,
       this.local.value().trim() || remote,
-    ]);
+    ];
+    const description = this.description.value().trim();
+    if (description) args.push("--description", description);
+    this.update(cx, args);
   }
-  update(cx, args) {
+  saveDescription(cx) {
+    const row = this.editing;
+    if (!row) return;
+    this.update(
+      cx,
+      ["describe", String(row.local), this.editDescription.value().trim()],
+      () => {
+        if (this.editing === row) this.editing = null;
+      },
+    );
+  }
+  update(cx, args, onSuccess) {
     if (checking() || this.acting || (this.busy && !args)) return;
     if (args) {
       this.acting = true;
@@ -49,7 +68,10 @@ export default class Ports extends View {
           if (result.code !== 0) throw new Error(result.stderr.trim());
           return JSON.parse(result.stdout);
         };
-        if (args) await invoke(args);
+        if (args) {
+          await invoke(args);
+          onSuccess?.();
+        }
         const data = await invoke(["list"]);
         if (this.generation === generation) {
           this.data = data;
@@ -173,6 +195,7 @@ export default class Ports extends View {
           .child(input(this.local))
           .child(button("start", "Forward", (cx) => this.create(cx), true)),
       )
+      .child(h_flex().child(input(this.description)))
       .child(
         div()
           .text_color(t.muted)
@@ -190,12 +213,14 @@ export default class Ports extends View {
             const local = this.local.value().trim() || port;
             if (!/^[1-9]\d{0,4}$/.test(port) || !/^[1-9]\d{0,4}$/.test(local))
               return;
+            const description = this.description.value().trim()
+              .replaceAll("'", "'\\''");
             cx.write_to_clipboard(
               '~/.local/bin/hc label "$HC_TERMINAL_ID" ports=request forward=' +
                 port +
                 ":" +
                 local +
-                " port-result=",
+                " 'port-description=" + description + "' port-result=",
             );
           }),
         ),
@@ -218,15 +243,24 @@ export default class Ports extends View {
           .children(
             rows.map((row) => {
               const url = "http://127.0.0.1:" + row.local;
+              const editing =
+                this.editing?.local === row.local &&
+                this.editing?.name === row.name &&
+                this.editing?.remote === row.remote;
               return v_flex()
                 .p(10)
                 .gap(6)
                 .bg(t.raised)
                 .rounded(8)
                 .flex_none()
+                .when(!!row.description, (el) =>
+                  el.child(
+                    div().font_weight(600).truncate().child(row.description),
+                  ),
+                )
                 .child(
                   div()
-                    .font_weight(550)
+                    .text_color(row.description ? t.muted : t.foreground)
                     .child(
                       "Mac :" + row.local + " → " + row.name + ":" + row.remote,
                     ),
@@ -236,8 +270,31 @@ export default class Ports extends View {
                     .text_color(t.muted)
                     .child(row.state + (row.agent ? " · Agent" : "")),
                 )
+                .when(editing, (el) =>
+                  el.child(
+                    h_flex()
+                      .gap(4)
+                      .items_center()
+                      .child(input(this.editDescription))
+                      .child(
+                        button(
+                          "save-label-" + row.local,
+                          "Save",
+                          (cx) => this.saveDescription(cx),
+                          true,
+                        ),
+                      )
+                      .child(
+                        button("cancel-label-" + row.local, "Cancel", (cx) => {
+                          this.editing = null;
+                          cx.notify();
+                        }),
+                      ),
+                  ),
+                )
                 .child(
                   h_flex()
+                    .flex_wrap()
                     .gap(4)
                     .when(row.state === "Listening", (el) =>
                       el
@@ -254,6 +311,19 @@ export default class Ports extends View {
                             cx.write_to_clipboard(url),
                           ),
                         ),
+                    )
+                    .when(!editing, (el) =>
+                      el.child(
+                        button(
+                          "label-" + row.local,
+                          row.description ? "Rename" : "Add label",
+                          (cx) => {
+                            this.editing = row;
+                            this.editDescription.set_value(row.description || "");
+                            cx.notify();
+                          },
+                        ),
+                      ),
                     )
                     .child(
                       button("stop-" + row.local, "Stop", (cx) =>

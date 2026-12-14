@@ -1,8 +1,10 @@
 # Ports
 
-Open **Ports** beside **Sessions** in Herdr Desktop. Pick the machine running your web app, enter its port and click **Forward**. Leave the Mac port blank to use the same number. If two machines serve on 8080, use 18080 on the Mac for the second one. **Open**, **Copy URL** and **Stop** work across all machines. Stopping a tunnel leaves the remote app running.
+Open **Ports** beside **Sessions** in Herdr Desktop. Pick the machine running your web app, enter its port and click **Forward**. Leave the Mac port blank to use the same number. Enter a short service label such as **Eval dashboard** to identify the forward in the list. Use **Add label** or **Rename** on an existing card. Save an empty label to clear it. If two machines serve on 8080, use 18080 on the Mac for the second one. **Open**, **Copy URL** and **Stop** work across all machines. Stopping a tunnel leaves the remote app running.
 
 ## Install on a Mac
+
+If Ports is already installed and available in your layout, run `node ports/install.cjs --dry-run` and then `node ports/install.cjs` from the repository root to update it. Allow for a brief interruption. Updating the service closes active tunnels, which you can reopen from the panel.
 
 You need access to this repository, a logged-in macOS desktop, Node 22.13+, OpenSSH and Herdr. Tested with Desktop 0.1.21 and Core 0.1.23. Use the default configuration path. Set up each machine in Herdr with an SSH target that works without prompts. The service uses your Mac SSH configuration and known hosts. Custom command transports and interactive logins are unsupported.
 
@@ -29,14 +31,15 @@ Replace `workbox` with the name from `hc machine ls`. Run one start example at a
 
 ```sh
 herdr-ports start workbox 8080
-herdr-ports start workbox 8080 18080
+herdr-ports start workbox 8080 18080 --description "Eval dashboard"
+herdr-ports describe 18080 "Nightly eval dashboard"
 herdr-ports list
 herdr-ports list --json
 curl -I http://127.0.0.1:18080/
 herdr-ports stop 18080
 ```
 
-The last number on start is the optional Mac port. Stop takes the Mac port. Repeating an identical request returns the same URL. The list covers tunnels this service owns. SSH exits on bind failure. Closing the window leaves the service running. After SSH disconnects or the Mac restarts, start the tunnel again.
+The last number on start is the optional Mac port. Describe and stop take the Mac port. Labels are optional, can be up to 60 characters, and last as long as the tunnel. Use `describe LOCAL ""` to clear a label. Repeating an identical request returns the same URL. The list covers tunnels this service owns. SSH exits on bind failure. Closing the window leaves the service running. After SSH disconnects or the Mac restarts, start the tunnel again.
 
 ## Let agents forward web servers
 
@@ -57,10 +60,10 @@ The second command appends instructions on that host through `hc exec`. Offline 
 No extra remote daemon is required. Use **Copy remote agent command** or run the following with the remote server port. The example maps remote 8080 to Mac 18080. Use `forward=8080` for the same port.
 
 ```sh
-~/.local/bin/hc label "$HC_TERMINAL_ID" ports=request forward=8080:18080 port-result=
+~/.local/bin/hc label "$HC_TERMINAL_ID" ports=request forward=8080:18080 'port-description=Eval dashboard' port-result=
 ```
 
-The Mac checks for requests every three seconds. Keep the terminal alive and wait for the reply before sending another request from that terminal. Read the result using jq or inspect the labels in the JSON.
+The `port-description` label is optional. Use a few words that identify the app. The Mac checks for requests every three seconds. Keep the terminal alive and wait for the reply before sending another request from that terminal. Read the result using jq or inspect the labels in the JSON.
 
 ```sh
 ~/.local/bin/hc get "$HC_TERMINAL_ID" --json | jq -r '.labels["port-result"]'
@@ -74,6 +77,6 @@ A URL means the tunnel is listening. Verify the web app separately. Use HTTPS or
 
 ## Troubleshooting and removal
 
-- **No result**. Check `HC_TERMINAL_ID`, the machine permission and the Mac login service with `launchctl print gui/$(id -u)/local.herdr.ports`. A request on a disabled machine can remain on the terminal. Clear it with `hc label "$HC_TERMINAL_ID" ports= forward=` before re-enabling if stale.
+- **No result**. Check `HC_TERMINAL_ID`, the machine permission and the Mac login service with `launchctl print gui/$(id -u)/local.herdr.ports`. A request on a disabled machine can remain on the terminal. Clear it with `hc label "$HC_TERMINAL_ID" ports= forward= port-description=` before re-enabling if stale.
 - **Failed or port-in-use**. Run the same start on the Mac to see SSH errors. Check noninteractive authentication to the exact SSH target. Choose an unused Mac port from 1024 through 65535. Confirm the app answers on remote localhost.
 - **Remove**. Run `herdr-ports deny workbox` per host to cancel pending delivery and disable new requests. Remove the marked `herdr-ports-v1` sections from the affected instruction files. Run `launchctl bootout gui/$(id -u)/local.herdr.ports` to stop the service and its tunnels. Restore the original layout and tabs-plus files from the first backup, preserving later edits. Remove the installed Ports mod directory, CLI and plist listed above. Keep backups until you have verified Sessions still works. Remove the Ports state directory if you want to discard permissions and backups.
