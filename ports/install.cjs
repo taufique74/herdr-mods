@@ -30,7 +30,10 @@ function plan() {
     files.set(file, body);
   }
   const legacy = require("../layout.cjs").activeCustomLayout(app) === "layouts/mars-corp.json";
-  for (const f of legacy ? ["layouts/mars-corp.json", "mods/tabs-plus/main.js"] : []) {
+  const hasLegacy = legacy && fs.existsSync(path.join(app, "layouts/mars-corp.json"));
+  if (legacy && !hasLegacy && (!previous[bin] || !previous[path.join(app, "mods/ports/main.js")]))
+    throw Error("Install Session History first");
+  for (const f of hasLegacy ? ["layouts/mars-corp.json", "mods/tabs-plus/main.js"] : []) {
     const base = read(path.join(__dirname, "../session-history", f));
     const file = path.join(app, f);
     if (!read(file)) throw Error("Install Session History first");

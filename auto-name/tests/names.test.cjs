@@ -204,3 +204,20 @@ test("only a unique Antigravity presence lock can replace a missing hook", () =>
     undefined,
   );
 });
+
+
+test("keeps the Auto Name block when Over9k Usage moves it into the side margin", () => {
+  const { addNames, findLayoutNode } = require("../../layout.cjs");
+  const { addUsage } = require("../../over9k-usage/layout.cjs");
+  const work = { id: "work", type: "column", children: [
+    { id: "work-body", children: [{ id: "sheet-right-margin", type: "row", size: { px: 8 } }] },
+    { id: "work-bottom", type: "row" },
+  ] };
+  const layout = { id: "root", type: "row", children: [work] };
+  addNames(layout);
+  const wrapped = addUsage(layout).layout;
+  const before = JSON.stringify(wrapped);
+  addNames(wrapped);
+  assert.equal(JSON.stringify(wrapped), before);
+  assert.equal(findLayoutNode(wrapped, "sheet-right-margin").children[0].id, "auto-name");
+});

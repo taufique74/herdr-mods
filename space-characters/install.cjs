@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
+const { findLayoutNode } = require("../layout.cjs");
 const { install } = require("../session-history/install-sessions.cjs");
 
 const MOD = "sheet-side-characters";
@@ -47,10 +48,11 @@ const characterMark = (space, size) => {
 
 function patchLayout(body) {
   const layout = JSON.parse(body);
-  const sidebar = layout.children?.find(node => node.id === "sidebar");
+  const sidebar = findLayoutNode(layout, "sidebar");
   const lists = sidebar?.children?.find(node => node.id === "sidebar-lists");
   const spaces = lists?.children?.find(node => node.id === "spaces");
-  const option = layout.options?.space_marks;
+  const option = layout.options?.space_marks ??
+    layout.children?.find(node => node.options?.space_marks)?.options.space_marks;
   if (!["sheet-side", MOD].includes(spaces?.content?.mod)
       || spaces.content.props?.part !== "spaces" || !Array.isArray(option?.choices)
       || !option.choices.some(choice => choice.value === "color")

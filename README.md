@@ -18,7 +18,7 @@ Keep custom [Herdr Desktop](https://herdr.dev/) mods here. Each directory contai
 ```sh
 gh repo clone taufique74/herdr-mods
 cd herdr-mods
-node --test */tests/*.test.cjs
+node --test */tests/*.test.cjs todo/tests/*.test.mjs
 node file-transfer/install.cjs --dry-run
 ```
 

@@ -9,11 +9,17 @@ function preserveHandlers(file, current, template) {
   return JSON.stringify(layout, null, 2) + "\n";
 }
 
+function findLayoutNode(node, id) {
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const found = findLayoutNode(child, id);
+    if (found) return found;
+  }
+}
+
 function addNames(layout) {
-  const work = layout.children.find(
-    (c) => c.id === "work" && c.type === "column",
-  );
-  if (!work) throw Error("Missing work column");
+  const work = findLayoutNode(layout, "work");
+  if (work?.type !== "column") throw Error("Missing work column");
   const block = {
     id: "auto-name",
     type: "block",
@@ -26,7 +32,7 @@ function addNames(layout) {
     default: true,
   };
   layout.options ??= {};
-  const existing = work.children.find((c) => c.id === block.id);
+  const existing = findLayoutNode(work, block.id);
   if (
     (existing && JSON.stringify(existing) !== JSON.stringify(block)) ||
     (layout.options.auto_name &&
@@ -41,4 +47,4 @@ function activeCustomLayout(app) {
   const { join } = require("node:path");
   return existsSync(join(app, "layouts/herdr-files.json")) ? "layouts/herdr-files.json" : "layouts/mars-corp.json";
 }
-module.exports = { addNames, preserveHandlers, activeCustomLayout };
+module.exports = { addNames, preserveHandlers, activeCustomLayout, findLayoutNode };

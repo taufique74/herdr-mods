@@ -60,6 +60,18 @@ test("adds a Look choice and changes only the Spaces block", () => {
   assert.deepEqual(next, fixture);
 });
 
+test("supports the workspace row wrapped by Over9k Usage", () => {
+  const { addUsage } = require("../../over9k-usage/layout.cjs");
+  const original = layoutFixture();
+  original.type = "row";
+  const { layout } = addUsage(original);
+  const patched = JSON.parse(patchLayout(JSON.stringify(layout)));
+  assert.equal(patched.options.space_marks.default, "character");
+  assert.equal(patched.children[0].children[0].children[1].children[0].content.mod,
+    "sheet-side-characters");
+  assert.deepEqual(patched.children[1],layout.children[1]);
+});
+
 test("installs into a temporary app home and refuses edits to installed mod files", t => {
   const app = fs.mkdtempSync(path.join(os.tmpdir(), "space-characters-test-"));
   t.after(() => fs.rmSync(app, { recursive: true, force: true }));
