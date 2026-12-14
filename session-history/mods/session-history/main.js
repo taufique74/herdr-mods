@@ -83,6 +83,54 @@ function cleanFolder(folder) {
   return folder ? folder.replace(/\/+$/, "") || "/" : "";
 }
 
+function candidatePanes(machine) {
+  const prefix = machine ? machine + "/" : "";
+  const tabs = new Map();
+  for (const space of spaces()) {
+    if ((space.machine ?? null) !== machine) continue;
+    for (const tab of space.tabs ?? []) tabs.set(tab.id, tab.name || space.name || tab.id);
+  }
+  return panes().filter(p => tabs.has(p.tab) && p.program?.shell &&
+    (!p.status || p.status === "idle" || p.status === "done") &&
+    p.terminal?.startsWith(prefix) && /^t[\da-z]+$/i.test(p.terminal.slice(prefix.length)))
+    .map(p => ({pane:p.pane, tab:p.tab, address:p.terminal, label:p.name || tabs.get(p.tab)}));
+}
+
+function emptyPrompt(screen) {
+  if (!screen?.complete || screen.how !== "screen" || typeof screen.text !== "string") return;
+  const last = screen.text.trimEnd().split("\n").at(-1);
+  // Only accept recognizable empty shell prompts. Core's live foreground check
+  // also has to identify the shell itself, rather than a job inside it.
+  if (/^(?:[$%]|[\w.-]+@[\w.-]+:[^\r\n$#]*[$#]|[\w.-]+@[\w.-]+ [^\r\n%]+ %)$/.test(last))
+    return last;
+}
+
+async function inspectPane(candidate, machine) {
+  const address = candidate.address;
+  const id = address.split("/").at(-1);
+  const result = await exec("sh", ["-c",
+    'HC_TERMINAL_ID="$1" "$HOME/.local/bin/herdr-resume" --show', "history", id],
+    {on:machine, timeout:5000});
+  const saved = result.stdout.trim();
+  const match = /^(claude --resume|codex resume|agy --conversation) ([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}) in (\/[^\x00-\x1f\x7f]*)$/i.exec(saved);
+  if (result.code !== 0 || !match) return;
+  const info = await hc(["get",address,"--json"]);
+  const terminal = info.code === 0 ? JSON.parse(info.stdout) : null;
+  if (terminal?.address !== address || terminal.state !== "live" ||
+      !Number.isSafeInteger(terminal.pid) || terminal.pid !== terminal.foreground?.pid ||
+      !/^(?:bash|zsh|sh|dash|ksh)$/.test(terminal.foreground?.name ?? "") ||
+      ["working","blocked"].includes(terminal.status?.state)) return;
+  const read = await hc(["read",address,"--json"]);
+  const prompt = read.code === 0 && emptyPrompt(JSON.parse(read.stdout));
+  if (!prompt) return;
+  return {...candidate, saved, prompt, pid:terminal.pid, created:terminal.created_ms,
+    agent:match[1].split(" ")[0], folder:match[3], idle:terminal.status?.state === "idle"};
+}
+
+function shellQuote(text) {
+  return "'" + text.replaceAll("'", "'\\''") + "'";
+}
+
 export default class History extends View {
   init(_props, cx) {
     this.rows = [];
@@ -181,12 +229,73 @@ export default class History extends View {
     cx.notify();
   }
 
+  previewSaved(cx) {
+    if (this.batch?.pending || checking()) return;
+    const machine = spaces().find(s => s.active)?.machine ?? null;
+    const batch = this.batch = {machine, pending:true};
+    const candidates = candidatePanes(machine);
+    cx.spawn(async cx => {
+      const rows = [];
+      for (const candidate of candidates) {
+        if (!this.currentBatch(batch)) return;
+        const row = await inspectPane(candidate,machine).catch(() => null);
+        if (row) rows.push(row);
+      }
+      if (!this.currentBatch(batch)) return;
+      batch.rows = rows;
+      batch.pending = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  currentBatch(batch) {
+    const active = spaces().find(s => s.active);
+    return this.batch === batch && !!active && (active.machine ?? null) === batch.machine;
+  }
+
+  restoreSaved(batch,cx) {
+    if (!this.currentBatch(batch) || batch.pending || !batch.rows?.length) return;
+    batch.pending = true;
+    const rows = batch.rows;
+    cx.spawn(async cx => {
+      let sent = 0, skipped = 0, failed = 0;
+      for (const row of rows) {
+        if (!this.currentBatch(batch)) return;
+        const present = () => candidatePanes(batch.machine).some(p =>
+          p.pane === row.pane && p.tab === row.tab && p.address === row.address);
+        if (!present()) { skipped++; continue; }
+        try {
+          const fresh = await inspectPane(row,batch.machine);
+          if (!this.currentBatch(batch)) return;
+          if (!fresh || !present() || fresh.pid !== row.pid || fresh.created !== row.created ||
+              fresh.saved !== row.saved || fresh.prompt !== row.prompt) { skipped++; continue; }
+          // Recheck the saved record inside the shell too. A record written after
+          // confirmation must not turn this action into a different conversation.
+          const command = 'if [ "$("$HOME/.local/bin/herdr-resume" --show)" = ' +
+            shellQuote(row.saved) + ' ]; then "$HOME/.local/bin/herdr-resume"; fi';
+          const result = await hc(["send",row.address,command,...(fresh.idle ? ["--if","idle"] : [])]);
+          if (result.code === 0) sent++;
+          else failed++;
+        } catch { failed++; }
+      }
+      if (!this.currentBatch(batch)) return;
+      batch.rows = [];
+      batch.result = [sent+" sent", skipped ? skipped+" changed or no longer ready" : "",
+        failed ? failed+" failed" : ""].filter(Boolean).join(" · ");
+      batch.pending = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
   render(cx) {
     const t = theme();
     const space = spaces().find(s => s.active);
     const root = v_flex().size_full().min_w(0).bg(t.chrome).text_color(t.foreground).text_size(13);
     const machine = space?.machine ?? null;
     const folder = cleanFolder(activePane(space)?.cwd || space?.folder);
+    if (this.batch && (!space || this.batch.machine !== machine)) this.batch = null;
     if (machine !== this.machine || space?.id !== this.spaceId || folder !== this.folder) {
       this.spaceId = space?.id;
       this.folder = folder;
@@ -209,6 +318,26 @@ export default class History extends View {
       .justify_center().items_center().cursor_pointer().text_size(12)
       .bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.muted)
       .hover(s => s.bg(t.hover)).on_click(action).child(div().truncate().child(label));
+    const batch = this.batch;
+    const batchPanel = () => v_flex().gap(5).rounded(6).bg(t.raised).p(8)
+      .child(div().text_size(12).font_weight(550).child("Restore on "+(machine || "This computer")))
+      .when(batch.pending, el => el.child(div().text_size(12).text_color(t.muted)
+        .child(batch.rows ? "Sending restore commands…" : "Checking saved panes…")))
+      .when(!batch.pending && !!batch.result, el => el.child(div().text_size(12).child(batch.result)))
+      .when(!batch.pending && !batch.result && !batch.rows?.length, el => el.child(div().text_size(12)
+        .text_color(t.muted).child("No saved conversations at a verified empty prompt.")))
+      .when(!!batch.rows?.length, el => el.child(v_flex().id("saved-pane-list").max_h(144).overflow_y_scrollbar()
+        .children(batch.rows.map(row => h_flex().id("saved-"+row.address).gap(6).py(3).items_center()
+          .tooltip(row.address+" · "+row.folder)
+          .child(div().min_w(0).flex_1().truncate().text_size(12).child(row.label))
+          .child(div().text_size(11).text_color(t.muted).child(labels[row.agent]))))))
+      .when(!batch.pending, el => el.child(h_flex().gap(5)
+        .when(!!batch.rows?.length, b => b.child(button("Restore "+batch.rows.length, (_e,cx) =>
+          this.restoreSaved(batch,cx),true,"confirm-restore-saved")))
+        .child(button(batch.result ? "Close" : "Cancel", (_e,cx) => {
+          this.batch = null;
+          cx.notify();
+        },false,"close-restore-saved"))));
     const change = action => (_e,cx) => {
       action();
       this.limit = 50;
@@ -289,6 +418,9 @@ export default class History extends View {
         .map(a=>button(labels[a] || "Any",change(()=>{ this.agent = a; }),a===(this.agent||""),"agent-"+a)))))
       .when(!!target, el => el.child(button(this.sending ? "Restoring…" : "Restore pane · "+target,
         (_e,cx) => this.restore(target,cx),true)))
+      .when(!batch, el => el.child(button("Restore saved panes", (_e,cx) =>
+        this.previewSaved(cx),false,"restore-saved")))
+      .when(!!batch, el => el.child(batchPanel()))
       .child(h_flex().gap(2).children(["Current folder","All"].map(scope =>
         button(scope,change(()=>{ this.scope = scope; }),this.scope===scope).flex_1())))
       .child(h_flex().h(34).rounded(6).px(9).items_center().bg(t.raised)

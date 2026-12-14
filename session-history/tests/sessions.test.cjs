@@ -276,3 +276,63 @@ test("OpenCode on a remote without Node lists unique projects and resumes by exa
   assert.deepEqual(calls,[["sh",[space.folder,".","/other"],{on:"lab"}],
     ["tab.new",{space:space.id,folder:space.folder,argv:["/home/user/.opencode/bin/opencode","--session",row.id]}]]);
 });
+
+test("batch recovery previews one machine and revalidates every pane before sending",async()=>{
+  const source = fs.readFileSync(path.join(__dirname,"../mods/session-history/main.js"),"utf8")
+    .replace(/^import .*$/gm,"").replace("export default class History","return class History");
+  const dlbox = {id:"space",machine:"dlbox",active:true,tabs:[{id:"tab",name:"Project"}]};
+  const local = {id:"local",active:false,tabs:[{id:"local-tab"}]};
+  const pane = id => ({pane:id,tab:"tab",terminal:"dlbox/"+id,program:{shell:true},status:"idle"});
+  const remotePanes = ["t1","t2","t3","t4","t5","t6"].map(pane);
+  const commands = new Map(remotePanes.map(p=>[p.pane,"codex resume "+first+" in /a/bob's project"]));
+  commands.delete("t6");
+  remotePanes[1].status = "working";
+  const screens = new Map(remotePanes.map(p=>[p.terminal,"user@host:~/project$"]));
+  screens.set("dlbox/t3","user@host:~/project$ echo $");
+  const processes = new Map(remotePanes.map((p,i)=>[p.terminal,i+10]));
+  const previewCalls = [], sends = [], jobs = [];
+  const exec = async (_command,args,options)=>{
+    previewCalls.push([args.at(-1),options.on]);
+    const saved = commands.get(args.at(-1));
+    return {code:saved ? 0 : 1,stdout:saved ?? ""};
+  };
+  const hc = async args=>{
+    const [verb,address] = args;
+    if (verb === "send") {
+      sends.push(args);
+      return {code:0};
+    }
+    const pid = processes.get(address);
+    const row = verb === "get" ? {address,state:"live",pid,foreground:{pid,name:"bash"},
+      status:{state:"idle"},created_ms:42} : {how:"screen",complete:true,text:screens.get(address)};
+    return {code:0,stdout:JSON.stringify(row)};
+  };
+  const History = Function("View","spaces","panes","hc","exec","checking",source)(
+    class {},()=>[dlbox,local],()=>[...remotePanes,{...pane("t8"),tab:"local-tab",terminal:"t8"}],hc,exec,()=>false);
+  const view = new History();
+  const cx = {spawn:fn=>jobs.push(fn(cx)),notify(){}};
+  view.previewSaved(cx);
+  await jobs.shift();
+  assert.deepEqual(view.batch.rows.map(r=>r.address),["dlbox/t1","dlbox/t4","dlbox/t5"]);
+  assert.ok(previewCalls.every(([,machine])=>machine==="dlbox"));
+  assert.deepEqual(sends,[]);
+
+  processes.set("dlbox/t4",99);
+  commands.set("t5","codex resume "+second+" in /a/reused");
+  view.restoreSaved(view.batch,cx);
+  await jobs.shift();
+  assert.equal(sends.length,1);
+  assert.deepEqual(sends[0].slice(0,2),["send","dlbox/t1"]);
+  assert.deepEqual(sends[0].slice(-2),["--if","idle"]);
+  assert.ok(sends[0][2].includes("bob'\\''s"));
+  assert.equal(view.batch.result,"1 sent · 2 changed or no longer ready");
+
+  view.previewSaved(cx);
+  await jobs.shift();
+  const pending = view.batch;
+  view.restoreSaved(pending,cx);
+  dlbox.active = false;
+  local.active = true;
+  await jobs.shift();
+  assert.equal(sends.length,1);
+});

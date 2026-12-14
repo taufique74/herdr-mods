@@ -89,6 +89,10 @@ herdr-resume
 
 Preview the command before resuming. Use **Restore pane** only at an empty prompt. The button sends the command and Enter. It cannot detect a partially typed draft. Saved IDs have no timeout and can outlive normal exit. Check the preview if the terminal was reused. Changed terminal IDs, missing folders and deleted conversations can prevent recovery. A reboot ends running jobs and unsaved process state.
 
+### Restore several panes
+
+In Sessions, select a machine and click **Restore saved panes**. Herdr previews the saved agent for each eligible shell on that machine. Review the list, then click **Restore**. Panes that are busy, have no saved conversation, or show a prompt the app cannot verify are left alone. The action also rechecks the terminal and saved conversation before sending each command. The result reports sends and skipped panes. Agent authentication or a deleted conversation can still prevent an agent from starting after a send.
+
 ## How to rebuild the sidebar
 
 1. Start with the pinned base. In `layouts/mars-corp.json`, add a block named `sessions` to the `panel-body` stack alongside Files and Changes. Set its content mod to `session-history`.
