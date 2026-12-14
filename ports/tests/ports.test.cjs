@@ -132,7 +132,7 @@ test("failed launches free ports and disconnected hosts can retry", async () => 
   m.launch = async () => "ok";
   assert.equal(await m.handle(args, machines), "ok");
 });
-test("Ports cards show labels and send edits and new labels through the CLI", () => {
+test("Ports shows local listener addresses and keeps tunnel controls separate", async () => {
   const source = fs.readFileSync(path.join(__dirname, "../mods/ports/main.js"), "utf8")
     .replace(/^import .*$/gm, "")
     .replace("export default class Ports", "return class Ports");
@@ -159,12 +159,38 @@ test("Ports cards show labels and send edits and new labels through the CLI", ()
   };
   const Ports = Function(
     "View", "div", "h_flex", "v_flex", "InputState", "Input",
-    "theme", "spaces", "checking", source,
+    "theme", "spaces", "checking", "exec", source,
   )(class {}, element, element, element, InputState, { new: element },
-    () => ({}), () => [{ id: "space", machine: "alpha", active: true }], () => true);
+    () => ({}), () => [{ id: "space", machine: "alpha", active: true }],
+    () => false,
+    async (command, args) => {
+      assert.equal(command, "/usr/sbin/lsof");
+      assert.deepEqual(args, ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcnt"]);
+      return scan;
+    });
   const view = new Ports();
   const calls = [];
-  const cx = { notify() {}, write_to_clipboard: (command) => calls.push(command) };
+  let pending;
+  let scan = {
+    code: 0,
+    stderr: "",
+    stdout: [
+      "p42", "cnode", "f4", "tIPv4", "n127.0.0.1:17814",
+      "f5", "tIPv4", "n127.0.0.1:17814",
+      "f6", "tIPv6", "n*:17815",
+      "f7", "tIPv4", "n*:17815",
+      "f8", "tIPv6", "n[fe80::1%en0]:17816",
+      "p43", "cssh", "f4", "tIPv4", "n127.0.0.1:18080",
+      "f5", "tIPv4", "n127.0.0.1:18082",
+    ].join("\n"),
+  };
+  const cx = {
+    notify() {},
+    timer: { every() {} },
+    spawn: (run) => { pending = run(cx); },
+    open_url: (url) => calls.push(url),
+    write_to_clipboard: (command) => calls.push(command),
+  };
   view.init({}, cx);
   view.update = (_cx, args, onSuccess) => {
     if (args) calls.push(args);
@@ -200,6 +226,38 @@ test("Ports cards show labels and send edits and new labels through the CLI", ()
   const shell = calls[2].replace(/^~\/\.local\/bin\/hc /, "set -- ") + '\nprintf "%s\\n" "$@"';
   const args = execFileSync("sh", ["-c", shell], { encoding: "utf8" });
   assert.ok(args.split("\n").includes("port-description=Alex's preview"));
+
+  await pending;
+  text.length = 0;
+  click("local-open-42-IPv4-127.0.0.1-17814");
+  click("local-copy-42-IPv6-*-17815");
+  assert.deepEqual(calls.slice(-2), [
+    "http://127.0.0.1:17814",
+    "http://[::1]:17815",
+  ]);
+  assert.equal(view.listeners.length, 6);
+  assert.ok(text.includes("Listening on this Mac · 5"));
+  assert.ok(text.includes("node · PID 42"));
+  assert.ok(text.includes("127.0.0.1:17815 · All interfaces"));
+  assert.ok(text.includes("[fe80::1%en0]:17816"));
+  assert.ok(!text.includes("127.0.0.1:18080"));
+  assert.ok(clicks.has("stop-18080"));
+  assert.ok(!clicks.has("local-stop-42-IPv4-127.0.0.1-17814"));
+
+  scan = { code: 1, stderr: "", stdout: "" };
+  click("refresh");
+  await pending;
+  text.length = 0;
+  view.render(cx);
+  assert.ok(text.includes("No other TCP listeners found"));
+  assert.ok(!text.includes("127.0.0.1:17814"));
+
+  scan = { code: 1, stderr: "Permission denied", stdout: "" };
+  click("refresh");
+  await pending;
+  view.render(cx);
+  assert.ok(text.includes("Could not list local TCP listeners"));
+  assert.ok(text.includes("Active forwards · 2"));
 });
 
 test("instructions preserve existing content and linked guides on repeat installs", () => {

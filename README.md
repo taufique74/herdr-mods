@@ -9,7 +9,7 @@ Keep custom [Herdr Desktop](https://herdr.dev/) mods here. Each directory contai
 | [Auto Name](auto-name/README.md) | Use agent conversation titles for unnamed tabs and panes | Settings → Look |
 | [Markdown](markdown/README.md) | ⌘-click a local or remote Markdown path to preview, edit and save it | Terminal links and editor tabs |
 | [Over9k Usage](over9k-usage/README.md) | See Claude, Codex and Antigravity quotas in a 20 px footer | Custom layouts, ⌘⇧U |
-| [Ports](ports/README.md) | Forward remote web apps to the Mac, manage tunnels and accept requests from Herdr agents | Right sidebar and CLI |
+| [Ports](ports/README.md) | See local TCP listeners, forward remote web apps and accept requests from Herdr agents | Right sidebar and CLI |
 | [Animated workspace characters](space-characters/README.md) | Replace the workspace dots with small bouncing characters | Herdr Spaces sidebar, Settings → Look |
 | [To-do](todo/README.md) | Show the machine and project for each task | Standalone right panel |
 
