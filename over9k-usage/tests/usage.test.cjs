@@ -94,7 +94,7 @@ test("footer opens a cached popover without resizing or starting another collect
     () => true, () => ({}), () => assert.fail("resized layout"), () => undefined,
     () => assert.fail("queried a provider"),
   );
-  const cx = { spawn() { assert.fail("started another collector"); } };
+  const cx = { spawn() { assert.fail("started another collector"); }, notify() {} };
   const view = new Usage();
   view.init({}, cx);
   view.claudeChecked = true;
@@ -115,4 +115,36 @@ test("footer opens a cached popover without resizing or starting another collect
   assert.ok(text.some((line) => line.startsWith("Resets in ")));
   clicks.get("usage-details-close")();
   assert.equal(closed, "usage-overlay");
+
+  const codex = view.all[0];
+  const claude = { key: "claude", name: "Claude", plan: "Team", at: now, limits: [
+    { label: "5h", used: 23, left: 600, resetsAt: now + 600 },
+  ] };
+  view.all = [claude, codex];
+  view.pick();
+  for (let offset = 600; offset >= 0; offset -= 60)
+    view.trackReadings([{ ...claude, at: now - offset }, codex]);
+  view.trackReadings([claude, codex]);
+  assert.equal(view.history.get("claude").length, 7);
+  assert.equal(view.history.get("codex").length, 1);
+  config = {};
+  view.render(cx);
+  clicks.get("usage-overview")();
+  config = { ...opened.props, overlay: "overview-overlay" };
+  const overview = new Usage();
+  overview.init({}, cx);
+  overview.render(cx);
+  assert.ok(text.includes("Agent usage"));
+  assert.ok(text.includes("5h 23%"));
+  assert.ok(text.includes("7d 42%"));
+  clicks.get("usage-provider-claude")({}, cx);
+  text.length = 0;
+  overview.render(cx);
+  assert.ok(text.includes("Earlier readings"));
+  assert.equal(config.usageOverview[0].recent.length, 6);
+  let url;
+  clicks.get("claude-usage-settings")({}, { open_url: (value) => { url = value; } });
+  assert.equal(url, "https://claude.ai/settings/usage");
+  clicks.get("usage-details-back")({}, cx);
+  assert.equal(overview.overviewSelection, null);
 });

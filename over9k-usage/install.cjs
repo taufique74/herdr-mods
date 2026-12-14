@@ -35,8 +35,10 @@ function plan(name, appDir = app, shortcut = process.platform === "darwin" ? "cm
     const installed = read(target);
     const upstreamManifest = name === "mod.json" && installed &&
       JSON.stringify(JSON.parse(installed)) === '{"place":"bottom","size":30}';
-    const previousFooter = name === "main.js" && installed !== null &&
-      createHash("sha256").update(installed).digest("hex") === "be40bb6f8af90286d092e02be5f1a92502b2a7228b34210248858ee08f456b43";
+    const previousFooter = name === "main.js" && installed !== null && [
+      "be40bb6f8af90286d092e02be5f1a92502b2a7228b34210248858ee08f456b43",
+      "4c3a1055011a615d160fa98a9bdf76d476defd64c5090152686d91efb4ae1398",
+    ].includes(createHash("sha256").update(installed).digest("hex"));
     if (installed !== null && installed !== body && !upstreamManifest && !previousFooter)
       throw Error("Unexpected local edits in " + target);
     changes.push([target, body]);

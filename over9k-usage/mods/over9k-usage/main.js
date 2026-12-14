@@ -119,7 +119,8 @@ async function readJson(path) {
 
 export default class Usage extends View {
   init(_props, cx) {
-    if (props()?.usageDetails) return;
+    if (props()?.usageDetails || props()?.usageOverview) return;
+    this.history = new Map();
     this.services = [];
     this.local = [];
     this.machineRows = {};
@@ -210,8 +211,24 @@ export default class Usage extends View {
         b("gemini-5h", "5h"), b("gemini-weekly", "7d"), b("3p-5h", "5h 3rd party"), b("3p-weekly", "7d 3rd party"),
       ].filter(Boolean) });
     }
+    this.trackReadings(out);
     this.local = out;
     this.compose();
+  }
+
+  trackReadings(services) {
+    const active = new Set(services.map((service) => service.key));
+    for (const key of this.history.keys()) {
+      if (!active.has(key)) this.history.delete(key);
+    }
+    for (const { key, at, limits } of services) {
+      if (!Number.isFinite(at) || at <= 0 || !limits?.length) continue;
+      const readings = this.history.get(key) ?? [];
+      if (readings[0]?.at >= at) continue;
+      const values = limits.filter((limit) => limit.resetsAt == null || limit.left != null)
+        .map(({ label, used }) => ({ label, used }));
+      if (values.length) this.history.set(key, [{ at, values }, ...readings].slice(0, 7));
+    }
   }
 
   // Other machines answer on their own time: one that hangs holds up only its row.
@@ -319,20 +336,67 @@ export default class Usage extends View {
     }).catch(() => null);
   }
 
-  showDetails(service) {
+  snapshot(service) {
     const period = service.days ? this.period(service) : null;
     const cost = period ? spendIn(service.days, period.days) : null;
-    const name = service.name;
-    const { plan, where, limits = [], at } = service;
-    const rows = cost ? cost.models.length : limits.length;
-    const height = Math.min(360, cost ? 112 + 27 * Math.max(rows, 1) : 72 + 51 * Math.max(rows, 1));
+    const { key, name, plan, where, limits = [], at } = service;
+    return {
+      key, name, plan, where, limits,
+      at: Number.isFinite(at) && at > 0 ? at : null,
+      cost, period: period?.label ?? null,
+      recent: (this.history.get(key) ?? []).filter((reading) => reading.at < at).slice(0, 6),
+    };
+  }
+
+  showDetails(service) {
     openOverlay({
-      mod: "over9k-usage", kind: "popup", width: 320, height,
-      props: { usageDetails: { name, plan, where, limits, at: Number.isFinite(at) && at > 0 ? at : null, cost, period: period?.label ?? null } },
+      mod: "over9k-usage", kind: "popup", width: 340, height: 340,
+      props: { usageDetails: this.snapshot(service) },
     });
   }
 
-  details(t, data, overlay) {
+  showOverview() {
+    openOverlay({
+      mod: "over9k-usage", kind: "popup", width: 375, height: 340,
+      props: { usageOverview: this.services.map((service) => this.snapshot(service)) },
+    });
+  }
+
+  popupButton(t, id, label, onClick) {
+    return div().id(id).px(6).py(3).rounded(4).text_color(t.muted)
+      .cursor_pointer().hover((el) => el.bg(t.hover))
+      .on_click(onClick).child(label);
+  }
+
+  overview(t, providers, overlay) {
+    if (this.overviewSelection) {
+      return this.details(t, this.overviewSelection, overlay, (_e, cx) => {
+        this.overviewSelection = null;
+        cx.notify();
+      });
+    }
+    return v_flex().size_full().p(12).gap(9).bg(t.popover).text_color(t.foreground).text_size(13)
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().font_weight(650).child("Agent usage"))
+        .child(this.popupButton(t, "usage-details-close", "×", () => closeOverlay(overlay))))
+      .child(v_flex().id("usage-overview-list").flex_1().min_h(0).overflow_y_scrollbar().gap(6)
+        .when(!providers.length, (el) => el.child(div().text_color(t.muted).child("No cached readings")))
+        .children(providers.map((provider) =>
+          v_flex().id("usage-provider-" + provider.key).flex_none().p(8).gap(5).rounded(6).bg(t.raised)
+            .cursor_pointer().hover((el) => el.bg(t.hover))
+            .on_click((_e, cx) => { this.overviewSelection = provider; cx.notify(); })
+            .child(h_flex().items_center().gap(6)
+              .child(div().font_weight(600).child(provider.name))
+              .child(div().flex_1().truncate().text_color(t.muted)
+                .child([provider.plan, provider.where].filter(Boolean).join(" · ")))
+              .child(div().text_color(t.muted).child("›")))
+            .when(Boolean(provider.cost), (el) => el.child(div().child(money(provider.cost.total) + " · Last " + provider.period)))
+            .child(h_flex().flex_wrap().gap(10).children(provider.limits.map((limit) =>
+              div().text_size(11).text_color(this.color(t, limit.used))
+                .child(limit.label + " " + Math.round(limit.used) + "%")))))));
+  }
+
+  details(t, data, overlay, back) {
     const now = Date.now() / 1000;
     const dim = (text) => div().text_size(11).text_color(t.muted).child(text);
     const readingAge = data.at ? now - data.at : null;
@@ -340,11 +404,10 @@ export default class Usage extends View {
       data.plan, data.where,
       readingAge === null ? null : "Last reading " + (readingAge < 60 ? "just now" : left(readingAge) + " ago"),
     ].filter(Boolean).join(" · ");
-    const close = div().id("usage-details-close").px(6).rounded(4).text_color(t.muted)
-      .cursor_pointer().hover((el) => el.bg(t.hover)).tooltip("Close")
-      .on_click(() => closeOverlay(overlay)).child("×");
+    const close = this.popupButton(t, "usage-details-close", "×", () => closeOverlay(overlay)).tooltip("Close");
     return v_flex().size_full().p(12).gap(9).bg(t.popover).text_color(t.foreground).text_size(13)
       .child(h_flex().items_center().gap(8)
+        .when(Boolean(back), (el) => el.child(this.popupButton(t, "usage-details-back", "‹ All", back)))
         .child(div().flex_1().font_weight(650).child(data.name + " usage"))
         .child(close))
       .when(Boolean(caption), (el) => el.child(dim(caption)))
@@ -368,7 +431,18 @@ export default class Usage extends View {
               .child(div().h(4).rounded(2).bg(color).w(limit.used + "%")))
             .when(remaining !== null, (el) =>
               el.child(dim(elapsed ? "Reset window passed" : "Resets in " + left(remaining))));
-        })));
+        }))
+        .when(Boolean(data.recent?.length), (el) => el
+          .child(div().pt(3).font_weight(600).child("Earlier readings"))
+          .children(data.recent.map((reading) => h_flex().flex_none().items_center().gap(6)
+            .child(div().w(54).flex_none().text_size(11).text_color(t.muted).child(left(now - reading.at) + " ago"))
+            .child(div().flex_1().truncate().text_size(11).child(
+              reading.values.map(({ label, used }) => label + " " + Math.round(used) + "%").join(" · "),
+            )))))
+        .when(data.name === "Claude" && !data.cost, (el) => el.child(
+          this.popupButton(t, "claude-usage-settings", "Open Claude Usage settings", (_e, cx) =>
+            cx.open_url("https://claude.ai/settings/usage")),
+        )));
   }
 
   // On its own: one line across the bottom. Each service's name, plan, its headline
@@ -377,6 +451,10 @@ export default class Usage extends View {
     if (this.claudeChecked !== true) { this.claudeChecked = true; this.checkClaude(cx); }
     const missingClaude = this.claudeHere && !this.claudeOurs && !this.services.some((s) => s.key === "claude");
     return h_flex().size_full().px(12).gap(18).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(12)
+      .when(Boolean(this.services.length), (el) => el.child(
+        div().id("usage-overview").flex_none().rounded(4).text_color(t.muted).cursor_pointer()
+          .hover((row) => row.bg(t.hover)).on_click(() => this.showOverview()).child("Usage"),
+      ))
       .children(this.services.map((s) => {
         const top = this.headline(s);
         const p = s.days && this.period(s), sum = s.days && spendIn(s.days, p.days);
@@ -428,6 +506,7 @@ export default class Usage extends View {
   render(cx) {
     const t = theme();
     const config = props();
+    if (config?.usageOverview) return this.overview(t, config.usageOverview, config.overlay);
     if (config?.usageDetails) return this.details(t, config.usageDetails, config.overlay);
     const o = JSON.stringify(shared("sidebar.options") ?? {});
     if (o !== this.seenOptions) { this.seenOptions = o; this.pick(); }

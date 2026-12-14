@@ -1,6 +1,6 @@
 # Over9k Usage
 
-A 20 px quota strip for a custom Herdr Desktop layout. Click a provider for its usage bars, reset times, and the age of the latest cached reading when available. The popover uses the reading already displayed in the footer. Hover for a quick summary. Press ⌘⇧U on macOS or Ctrl+Shift+U elsewhere to toggle the strip.
+A 20 px quota strip for a custom Herdr Desktop layout. Click a provider for its usage bars, reset times, and the age of the latest cached reading when available. Click **Usage** for all providers in one list. Provider details include up to six earlier readings gathered by the existing collector while this layout is open. The history is kept in memory and starts over on reload. Claude’s subscription details link to its Usage settings for model-specific quotas and credits. Hover for a quick summary. Press ⌘⇧U on macOS or Ctrl+Shift+U elsewhere to toggle the strip.
 
 ## Install
 
