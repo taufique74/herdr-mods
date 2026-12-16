@@ -36,7 +36,7 @@ test("install preserves existing hooks, supports repeat installs and restores se
   const restore = key => execFileSync("zsh",["-fic",
     'source ~/.zshrc; _herdr_history_clear; read -rz cmd; print -r -- "$cmd"'],
     {env:{...process.env,HC_TERMINAL_ID:key},encoding:"utf8"}).trim();
-  assert.equal(restore("t2"),"codex resume "+second);
+  assert.equal(restore("t2"),"codex --no-daemon resume "+second);
   assert.equal(restore("t1"),"claude --resume "+first);
   assert.equal(restore("t1"),"");
   assert.equal(restore("t3"),"");
@@ -77,7 +77,7 @@ test("exact folder boundaries, search, exact argv and remote guard",()=>{
   view.open(view.rows[0]);
   assert.deepEqual(calls,[
     ["tab.new",{space:"s",folder:"/repo/sub",argv:["claude","--resume",first]}],
-    ["tab.new",{space:"s",folder:"/repo2",argv:["codex","resume",second]}]]);
+    ["tab.new",{space:"s",folder:"/repo2",argv:["codex","--no-daemon","resume",second]}]]);
 });
 
 test("late Mac scans cannot replace dlbox rows or launch on the wrong machine",async()=>{
@@ -114,9 +114,15 @@ test("restore targets only the selected dlbox shell and rechecks before sending"
   const space = {active:true,machine:"dlbox",tabs:[{id:"dlbox/tab",active:true}]};
   const pane = {tab:"dlbox/tab",terminal:"dlbox/t2",program:{shell:true},focused:true};
   const calls = [], jobs = [];
-  const History = Function("View","spaces","panes","hc",source)(
+  let saved = "";
+  const exec = async (_cmd,args,options)=>{
+    assert.equal(options.on,"dlbox");
+    assert.equal(args.at(-1),"t2");
+    return {code:saved ? 0 : 1,stdout:saved};
+  };
+  const History = Function("View","spaces","panes","hc","exec",source)(
     class {},()=>[space],()=>[pane,{...pane,terminal:"dlbox/t3",focused:false}],
-    async args=>{calls.push(args);return {code:0};});
+    async args=>{calls.push(args);return {code:0};},exec);
   const view = new History();
   const cx = {spawn:fn=>jobs.push(fn),notify(){}};
   const target = view.recoveryTarget();
@@ -124,6 +130,17 @@ test("restore targets only the selected dlbox shell and rechecks before sending"
   view.restore(target,cx);
   pane.status = "working";
   await jobs.shift()(cx);
+  assert.deepEqual(calls,[]);
+  pane.status = null;
+  view.restore(target,cx);
+  await jobs.shift()(cx);
+  assert.deepEqual(calls,[]);
+  assert.match(view.error,/dlbox\/t2/);
+  saved = "codex --no-daemon resume "+first+" in /repo";
+  view.restore(target,cx);
+  const pending = jobs.shift()(cx);
+  pane.status = "working";
+  await pending;
   assert.deepEqual(calls,[]);
   pane.status = null;
   view.restore(target,cx);
@@ -305,6 +322,7 @@ test("batch recovery previews one machine and revalidates every pane before send
   const pane = id => ({pane:id,tab:"tab",terminal:"dlbox/"+id,program:{shell:true},status:"idle"});
   const remotePanes = ["t1","t2","t3","t4","t5","t6"].map(pane);
   const commands = new Map(remotePanes.map(p=>[p.pane,"codex resume "+first+" in /a/bob's project"]));
+  commands.set("t1","codex --no-daemon resume "+first+" in /a/bob's project");
   commands.delete("t6");
   remotePanes[1].status = "working";
   const screens = new Map(remotePanes.map(p=>[p.terminal,"user@host:~/project$"]));

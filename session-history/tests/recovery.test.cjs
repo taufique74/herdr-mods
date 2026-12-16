@@ -30,7 +30,8 @@ test("three agents, distinct PTYs and IDs in a shared project",()=>{
     const packet = writes[0].packet;
     assert.equal(packet.includes(token),false);
     assert.equal(packet.includes("pid="+pid+":"),true);
-    assert.deepEqual(packet.match(/argv=([^:]+)/)[1].split(",").map(s=>Buffer.from(s,"base64").toString()),[agent,flag,id]);
+    assert.deepEqual(packet.match(/argv=([^:]+)/)[1].split(",").map(s=>Buffer.from(s,"base64").toString()),
+      agent==="codex" ? ["codex","--no-daemon","resume",id] : [agent,flag,id]);
     assert.equal(Buffer.from(packet.match(/cwd=([^:]+)/)[1],"base64").toString(),"/project with spaces");
   }
 });
@@ -71,7 +72,7 @@ test("manual recovery survives a long outage without OSC or project guessing",()
   restore(a,null,launch);
   restore(b,null,launch);
   assert.deepEqual(calls,[
-    ["codex",["resume",first],{cwd:"/same folder",stdio:"inherit"}],
+    ["codex",["--no-daemon","resume",first],{cwd:"/same folder",stdio:"inherit"}],
     ["agy",["--conversation",second],{cwd:"/same folder",stdio:"inherit"}]]);
   assert.throws(()=>restore({...a,HC_TERMINAL_ID:"unknown"},null,fail),/No saved/);
   fs.writeFileSync(file,JSON.stringify({agent:"sh",id:first,cwd:"/"}));
@@ -85,6 +86,9 @@ test("installed helper previews saved session without launching it",()=>{
   register("claude",{session_id:first},env,()=>({pid:12,cwd:"/repo"}));
   const text = require("node:child_process").execFileSync(root+"/.local/bin/herdr-resume",["--show"],{env,encoding:"utf8"});
   assert.equal(text.trim(),"claude --resume "+first+" in /repo");
+  register("codex",{session_id:second},env,()=>({pid:13,cwd:"/repo"}));
+  const preview = require("node:child_process").execFileSync(root+"/.local/bin/herdr-resume",["--show"],{env,encoding:"utf8"});
+  assert.equal(preview.trim(),"codex --no-daemon resume "+second+" in /repo");
 });
 
 test("installer uses Herdr names verbatim and sends a standalone installer",()=>{
@@ -112,7 +116,7 @@ test("same terminal address in two host homes has independent recovery",()=>{
       ()=>({pid:33,cwd:"/repo",tty:"/dev/pts/3"}));
   }
   for (const host of ["one","two"]) restore({HOME:tmp+"/"+host,HC_TERMINAL_ID:"t1"},null,
-    (_,args)=>{ results.push(args[1]); return {status:0}; });
+    (_,args)=>{ results.push(args.at(-1)); return {status:0}; });
   assert.deepEqual(results,[first,second]);
 });
 
@@ -161,4 +165,34 @@ test("remote installer and scanner find NVM without an interactive profile",()=>
   const view=fs.readFileSync(path.join(__dirname,"../mods/session-history/main.js"),"utf8");
   const script=view.split('const remoteScan = String.raw`')[1].split('`')[0];
   assert.equal(execFileSync("/bin/sh",["-c",script,"history","console.log(process.argv[1])","/repo"],options),"/repo\n");
+});
+
+test("an empty interactive pane requires a choice from its exact directory",async()=>{
+  const {restoreCLI} = require("../recovery.cjs");
+  const {PassThrough} = require("node:stream");
+  const shell = {HOME:tmp,HC_TERMINAL_ID:"tempty"};
+  const rows = [
+    {agent:"codex",id:first,cwd:process.cwd()+"/other",title:"wrong project"},
+    {agent:"codex",id:first,cwd:process.cwd(),title:"first\x1b[2J"},
+    {agent:"codex",id:second,cwd:process.cwd(),title:"second"},
+  ];
+  const calls = [];
+  const launch = (...args)=>{calls.push(args);return {status:0};};
+  const choose = async (answer,option,tty=true)=>{
+    const input=new PassThrough(), output=new PassThrough();
+    input.isTTY=output.isTTY=tty;
+    const result=restoreCLI(shell,option,input,output,()=>({rows}),launch);
+    input.end(answer+"\n");
+    await result;
+    return output.read()?.toString();
+  };
+  await assert.rejects(choose("2","--show"),/No saved/);
+  await assert.rejects(choose("2",undefined,false),/No saved/);
+  for (const answer of ["","0","3","-1","1x"]) await choose(answer);
+  assert.deepEqual(calls,[]);
+  const menu=await choose("2");
+  assert.doesNotMatch(menu,/wrong project|\x1b/);
+  assert.match(menu,/second/);
+  assert.deepEqual(calls,[["codex",["--no-daemon","resume",second],{cwd:process.cwd(),stdio:"inherit"}]]);
+  assert.throws(()=>restore(shell,"--show"),/No saved/);
 });

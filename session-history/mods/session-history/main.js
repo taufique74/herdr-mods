@@ -69,7 +69,8 @@ function resumeArgs(row) {
   }
   if (!row || !["claude","codex","agy"].includes(row.agent) ||
       !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(row.id)) return;
-  return [row.agent, row.agent === "claude" ? "--resume" : row.agent === "agy" ? "--conversation" : "resume", row.id];
+  if (row.agent === "codex") return ["codex","--no-daemon","resume",row.id];
+  return [row.agent, row.agent === "claude" ? "--resume" : "--conversation", row.id];
 }
 
 function activePane(space) {
@@ -105,15 +106,21 @@ function emptyPrompt(screen) {
     return last;
 }
 
-async function inspectPane(candidate, machine) {
-  const address = candidate.address;
+async function savedConversation(address, machine) {
   const id = address.split("/").at(-1);
   const result = await exec("sh", ["-c",
     'HC_TERMINAL_ID="$1" "$HOME/.local/bin/herdr-resume" --show', "history", id],
     {on:machine, timeout:5000});
   const saved = result.stdout.trim();
-  const match = /^(claude --resume|codex resume|agy --conversation) ([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}) in (\/[^\x00-\x1f\x7f]*)$/i.exec(saved);
+  const match = /^(claude --resume|codex(?: --no-daemon)? resume|agy --conversation) ([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}) in (\/[^\x00-\x1f\x7f]*)$/i.exec(saved);
   if (result.code !== 0 || !match) return;
+  return {saved,agent:match[1].split(" ")[0],folder:match[3]};
+}
+
+async function inspectPane(candidate, machine) {
+  const address = candidate.address;
+  const conversation = await savedConversation(address,machine);
+  if (!conversation) return;
   const info = await hc(["get",address,"--json"]);
   const terminal = info.code === 0 ? JSON.parse(info.stdout) : null;
   if (terminal?.address !== address || terminal.state !== "live" ||
@@ -123,8 +130,8 @@ async function inspectPane(candidate, machine) {
   const read = await hc(["read",address,"--json"]);
   const prompt = read.code === 0 && emptyPrompt(JSON.parse(read.stdout));
   if (!prompt) return;
-  return {...candidate, saved, prompt, pid:terminal.pid, created:terminal.created_ms,
-    agent:match[1].split(" ")[0], folder:match[3], idle:terminal.status?.state === "idle"};
+  return {...candidate, ...conversation, prompt, pid:terminal.pid, created:terminal.created_ms,
+    idle:terminal.status?.state === "idle"};
 }
 
 function shellQuote(text) {
@@ -223,6 +230,14 @@ export default class History extends View {
     cx.spawn(async cx => {
       try {
         if (target !== this.recoveryTarget()) return;
+        const machine = spaces().find(s => s.active)?.machine ?? null;
+        const conversation = await savedConversation(target,machine);
+        if (target !== this.recoveryTarget()) return;
+        if (!conversation) {
+          this.error = "No saved ID for "+target+". Choose a session below.";
+          return;
+        }
+        this.error = "";
         const result = await hc(["send",target,"~/.local/bin/herdr-resume"]);
         if (result.code !== 0) this.error = "Couldn’t send restore command. Check the shell.";
       } catch { this.error = "Couldn’t reach the selected terminal."; }

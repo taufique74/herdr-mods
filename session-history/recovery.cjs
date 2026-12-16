@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const home = require("node:os").homedir();
-const flags = new Map([["claude","--resume"],["codex","resume"],["agy","--conversation"]]);
+// A shared Codex daemon can run hooks under a different terminal's identity.
+const flags = new Map([["claude",["--resume"]],["codex",["--no-daemon","resume"]],["agy",["--conversation"]]]);
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const b64 = text => Buffer.from(text).toString("base64");
 
@@ -79,19 +80,48 @@ function paneFile(env) {
   return path.join(env.HOME || home,".local/state/herdr-history","terminal-"+key+".json");
 }
 
-function restore(env, option, launch=require("node:child_process").spawnSync) {
+function restore(env, option, launch) {
   const file = paneFile(env);
   if (!file || !fs.existsSync(file)) throw new Error("No saved conversation for this terminal. Use Sessions to choose one.");
-  const {agent,id,cwd} = JSON.parse(fs.readFileSync(file,"utf8"));
+  return resume(JSON.parse(fs.readFileSync(file,"utf8")),option,launch);
+}
+
+function resume({agent,id,cwd}, option, launch=require("node:child_process").spawnSync) {
   if (!flags.has(agent) || typeof id !== "string" || !uuid.test(id) ||
       typeof cwd !== "string" || !path.isAbsolute(cwd) || /[\x00-\x1f\x7f]/.test(cwd))
     throw new Error("Invalid recovery record");
-  const args = [flags.get(agent),id];
+  const args = [...flags.get(agent),id];
   if (option === "--show") return console.log(agent,...args,"in",cwd);
   if (option) throw new Error("Usage: herdr-resume [--show]");
   const result = launch(agent,args,{cwd,stdio:"inherit"});
   if (result.error) throw result.error;
   return result.status ?? 1;
+}
+
+// Only a person at an unrecorded pane may select a replacement. Never infer
+// an ID from the folder, even if only one conversation appears in it.
+async function restoreCLI(env,option,input=process.stdin,output=process.stderr,
+                          history=()=>require("./index.cjs").history(),launch) {
+  const file = paneFile(env);
+  if (option || !file || fs.existsSync(file) || !input.isTTY || !output.isTTY)
+    return restore(env,option,launch);
+  const cwd = process.cwd();
+  const choices = history().rows.filter(r=>r.cwd===cwd && flags.has(r.agent) && uuid.test(r.id)).slice(0,20);
+  if (!choices.length) return restore(env,option,launch);
+  output.write("No saved conversation for this pane. Recent sessions in this folder\n");
+  for (const [i,row] of choices.entries()) {
+    const title = String(row.title || "").replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g," ").slice(0,80);
+    output.write((i+1)+") "+row.agent+"  "+title+"  ["+row.id.slice(-8)+"]\n");
+  }
+  output.write("Choose a number or press Enter to cancel. ");
+  const lines = require("node:readline").createInterface({input,terminal:false});
+  let answer;
+  try { for await (const line of lines) { answer = line.trim(); break; } }
+  finally { lines.close(); }
+  const selected = /^[1-9]\d?$/.test(answer) && choices[Number(answer)-1];
+  if (!selected) return 1;
+  if (fs.existsSync(file)) throw new Error("Pane changed. Check herdr-resume --show.");
+  return resume(selected,undefined,launch);
 }
 
 function register(agent, event, env=process.env, find=owner, write=fs.writeFileSync) {
@@ -112,7 +142,7 @@ function register(agent, event, env=process.env, find=owner, write=fs.writeFileS
     fs.writeFileSync(tmp,JSON.stringify({agent,id,cwd:p.cwd}),{flag:"wx",mode:0o600});
     fs.renameSync(tmp,file);
   } catch { /* Still send the native report if local storage is unavailable. */ }
-  const packet = report(p.pid,[agent,flags.get(agent),id],p.cwd,env.OSC7577_TOKEN);
+  const packet = report(p.pid,[agent,...flags.get(agent),id],p.cwd,env.OSC7577_TOKEN);
   if (packet) write(p.tty,packet,{flag:"r+"});
 }
 
@@ -178,10 +208,10 @@ function install(source,scanner,root=home) {
 }
 
 if (require.main===module && process.argv[2]==="restore") {
-  try { process.exitCode = restore(process.env,process.argv[3]) ?? 0; }
-  catch (error) { console.error(error.message); process.exitCode = 1; }
+  restoreCLI(process.env,process.argv[3]).then(status=>{process.exitCode=status ?? 0;})
+    .catch(error=>{console.error(error.message);process.exitCode=1;});
 } else if (require.main===module && process.argv[2]==="hook") {
   try { register(process.argv[3],JSON.parse(fs.readFileSync(0,"utf8"))); }
   catch { /* A missed report must never block the agent. */ }
 }
-module.exports = {report,owner,register,hooks,install,restore,macProcess,machinePlan};
+module.exports = {report,owner,register,hooks,install,restore,restoreCLI,macProcess,machinePlan};

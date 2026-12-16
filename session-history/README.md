@@ -60,7 +60,7 @@ Open a Herdr space on the host first. The machine picker selects an existing spa
 | Agent | History source | Resume command | Pane recovery |
 | --- | --- | --- | --- |
 | Claude Code | First and last 64 KiB of each Claude project JSONL | `claude --resume ID` | Yes |
-| Codex | Unarchived CLI and VS Code threads in `state_5.sqlite` | `codex resume ID` | Yes |
+| Codex | Unarchived CLI and VS Code threads in `state_5.sqlite` | `codex --no-daemon resume ID` | Yes |
 | Antigravity | Top-level summaries in `~/.gemini/antigravity-cli/conversation_summaries.db` | `agy --conversation ID` | Yes |
 | OpenCode on remotes | `opencode session list --format json` per known directory | `opencode --session ID` | Manual selection only |
 
@@ -78,7 +78,7 @@ hc machine ls
 node install-machine.cjs my-host
 ```
 
-This sends an installer to the remote Node process over `hc exec`. Start a fresh Herdr terminal and approve hook changes if prompted. Open or resume a conversation once so a hook can record its ID. An old, unrecorded pane has to be matched manually through Sessions.
+This sends an installer to the remote Node process over `hc exec`. Start a fresh Herdr terminal and approve hook changes if prompted. Open or resume a conversation once so a hook can record its ID. For Codex, use a CLI that supports `--no-daemon`. Herdr’s agent menu and Session History both pass this flag so the hook runs under the correct terminal ID. When starting Codex from a shell, use `codex --no-daemon` or `codex --no-daemon resume ID`. A shared server may run hooks outside the pane. Already running sessions keep their original launch options.
 
 For automatic recovery, the kept terminal needs a core supporting [OSC 7577](https://control-codes.page/proposals/osc-7577/). Check for a token with `test -n "$OSC7577_TOKEN" && echo ready`. Keep the agent running through the interruption. Its hook identifies the interactive process, reports the PID, working directory and signed resume arguments to Core, and saves the last conversation for that terminal. Normal exit ends native recovery. Older local zsh setups can prefill Claude and Codex commands.
 
@@ -89,7 +89,9 @@ herdr-resume --show
 herdr-resume
 ```
 
-Preview the command before resuming. Use **Restore pane** only at an empty prompt. The button sends the command and Enter. It cannot detect a partially typed draft. Saved IDs have no timeout and can outlive normal exit. Check the preview if the terminal was reused. Changed terminal IDs, missing folders and deleted conversations can prevent recovery. A reboot ends running jobs and unsaved process state.
+If the pane has no saved ID, interactive `herdr-resume` lists up to 20 recent Codex, Claude Code and Antigravity conversations from the exact working directory. Choose a number to resume in this pane or press Enter to cancel. The agent hook records the ID when the agent starts. Use **Sessions** for older conversations, other directories and OpenCode. The helper never picks a session by recency. Neither `--show` nor a noninteractive call opens the picker.
+
+Preview the command before resuming. **Restore pane** checks for a saved ID first and directs you to the session list if none is available. Use it only at an empty prompt. The button sends the command and Enter. It cannot detect a partially typed draft. Saved IDs have no timeout and can outlive normal exit. Check the preview if the terminal was reused. Changed terminal IDs, missing folders and deleted conversations can prevent recovery. A reboot ends running jobs and unsaved process state.
 
 ### Restore several panes
 

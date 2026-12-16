@@ -12,7 +12,7 @@ _herdr_history_restore() {
     if [[ $match[1] == claude ]]; then
       print -z -- "claude --resume $match[2]"
     else
-      print -z -- "codex resume $match[2]"
+      print -z -- "codex --no-daemon resume $match[2]"
     fi
   fi
 }
