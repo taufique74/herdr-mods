@@ -8,7 +8,7 @@ Keep custom [Herdr Desktop](https://herdr.dev/) mods here. Each directory contai
 | [Session History](session-history/README.md) | Search local and remote agent conversations, resume one by ID, or recover the last recorded conversation in a pane | Right sidebar |
 | [Auto Name](auto-name/README.md) | Use agent conversation titles for unnamed tabs and panes | Settings → Look |
 | [Markdown](markdown/README.md) | ⌘-click a local or remote Markdown path to preview, edit and save it | Terminal links and editor tabs |
-| [Over9k Usage](over9k-usage/README.md) | See Claude, Codex and Antigravity quotas in a 20 px footer | Custom layouts, ⌘⇧U |
+| [Over9k Usage](over9k-usage/README.md) | See account quotas and the focused chat’s cache usage for Codex, Claude Code and Antigravity | Custom layouts, ⌘⇧U |
 | [Ports](ports/README.md) | See local TCP listeners, forward remote web apps and accept requests from Herdr agents | Right sidebar and CLI |
 | [Animated workspace characters](space-characters/README.md) | Replace the workspace dots with small bouncing characters | Herdr Spaces sidebar, Settings → Look |
 | [To-do](todo/README.md) | Show the machine and project for each task | Standalone right panel |

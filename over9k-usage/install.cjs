@@ -29,13 +29,14 @@ function plan(name, appDir = app, shortcut = process.platform === "darwin" ? "cm
   keys.global[shortcut] = action;
 
   const changes = [[keysFile, json(keys)], [layoutFile, json(layout)]];
-  for (const name of ["api-cost.py", "claude-statusline.sh", "main.js", "mod.json", "setup.sh"]) {
+  for (const name of ["chat-cache.cjs", "api-cost.py", "claude-statusline.sh", "main.js", "mod.json", "setup.sh"]) {
     const target = path.join(appDir, "mods", mod, name);
     const body = read(path.join(source, name));
     const installed = read(target);
     const upstreamManifest = name === "mod.json" && installed &&
       JSON.stringify(JSON.parse(installed)) === '{"place":"bottom","size":30}';
     const previousFooter = name === "main.js" && installed !== null && [
+      "91020dd8514ad7b616f0b02b3ee727a386a86edcaf1be7e19d700d58bd4c357c",
       "be40bb6f8af90286d092e02be5f1a92502b2a7228b34210248858ee08f456b43",
       "4c3a1055011a615d160fa98a9bdf76d476defd64c5090152686d91efb4ae1398",
     ].includes(createHash("sha256").update(installed).digest("hex"));

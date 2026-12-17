@@ -31,7 +31,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, exec, home, appHome, run, shared, setShared, layout, notify, readTextFile, machines, checking, props, openOverlay, closeOverlay } from "herdr";
+import { focused, panes, terminals, window, theme, exec, home, appHome, run, shared, setShared, layout, notify, readTextFile, machines, checking, props, openOverlay, closeOverlay } from "herdr";
 
 const BLOCK = "usage";
 // Is this copy the Over9k layout's (its "usage" block above the footer)? Else it
@@ -130,6 +130,12 @@ export default class Usage extends View {
     this.picked = shared("over9k.usageHeadline") ?? {};
     this.height = 0;
     if (checking()) return;
+    cx.timer.every(1000, cx => {
+      if (!window()?.visible || !this.chat) return;
+      this.syncChat(cx);
+      const sample = this.chat?.sample;
+      if (sample && this.cacheText(sample,Date.now()) !== this.cacheText(sample,Date.now()-1000)) cx.notify();
+    });
     cx.spawn(async (cx) => {
       for (;;) {
         await this.load(cx);
@@ -137,6 +143,109 @@ export default class Usage extends View {
         await cx.sleep(30000);
       }
     });
+  }
+
+  chatTarget() {
+    const focus = focused();
+    if (!focus?.terminal) return;
+    const pane = panes().find(p => p.pane === focus.pane && p.terminal === focus.terminal);
+    if (!pane || pane.program?.shell) return;
+    const app = pane.app || pane.program?.key;
+    const agent = app === "codex" ? "codex" : ["claude","claude-code"].includes(app) ? "claude"
+      : ["agy","antigravity","antigravity-cli"].includes(app) ? "agy" : null;
+    if (!agent) return;
+    const term = terminals().find(t => t.address === focus.terminal);
+    const [terminal,machine] = focus.terminal.split("/").reverse();
+    if (!term || !/^t[a-z0-9]+$/i.test(terminal) ||
+        (machine && !machines().some(m => m.name === machine && m.layout === "ready"))) return;
+    const pid = String(term.foreground?.pid || "-");
+    const title = (pane.title || "").replace(/^[⠁-⣿✦✳✋⏳●•✻✽✢✶✺✓✔\ufe0f\s]+/u,"");
+    const key = JSON.stringify([focus.pane,focus.terminal,term.created_ms,agent,pid,title]);
+    return {key,agent,terminal,machine,pid,turn:term.turn,busy:pane.status==="working"};
+  }
+
+  syncChat(cx, visible=true) {
+    const target = this.chatTarget();
+    if (!target) { this.chat = null; return; }
+    if (this.chat?.key !== target.key) this.chat = {key:target.key,agent:target.agent};
+    else if (!visible) return;
+    const chat = this.chat;
+    if (chat.pending || (Date.now() < chat.next && chat.turn === target.turn && chat.busy === target.busy)) return;
+    chat.pending = true;
+    chat.turn = target.turn;
+    chat.busy = target.busy;
+    const current = () => this.chat === chat && this.chatTarget()?.key === chat.key;
+    cx.spawn(async cx => {
+      let sample = null;
+      try {
+        const file = appHome()+"/mods/over9k-usage/chat-cache.cjs";
+        const args = [target.terminal,target.agent,target.pid];
+        const source = target.machine && await readTextFile(file);
+        if (!current()) return;
+        const result = target.machine
+          ? await exec("sh",["-lc",`
+              if ! command -v node >/dev/null; then
+                for n in "$HOME"/.nvm/versions/node/v*/bin/node; do
+                  [ -x "$n" ] && PATH="$(dirname "$n"):$PATH"
+                done
+              fi
+              exec node -e "$1" -- "$2" "$3" "$4"`, "cache",source,...args],
+              {on:target.machine,timeout:6000})
+          : await exec("node",[file,...args],{timeout:5000});
+        const data = result.code === 0 && JSON.parse(result.stdout);
+        if (data && Number.isSafeInteger(data.read) && Number.isSafeInteger(data.total) &&
+            data.read >= 0 && data.total > 0 && data.read <= data.total &&
+            Number.isFinite(data.at) && Number.isFinite(data.observed) &&
+            [null,300,1800,3600].includes(data.seconds))
+          sample = {...data,received:Date.now()};
+      } catch { /* No reading for this chat or host. */ }
+      finally {
+        chat.pending = false;
+        if (current()) {
+          chat.sample = sample;
+          chat.next = Date.now() + (target.busy ? 5000 : 15000);
+          cx.notify();
+        }
+      }
+    });
+  }
+
+  cacheText(sample, now) {
+    const age = Math.max(0,Math.floor((sample.observed-sample.at + now-sample.received)/1000));
+    const remain = sample.seconds-age;
+    if (sample.seconds && remain > 0)
+      return "~"+Math.floor(remain/60)+":"+String(remain%60).padStart(2,"0");
+    if (sample.seconds) return "timer ended";
+    return age < 60 ? "just now" : left(age)+" ago";
+  }
+
+  cachePercent({read,total}) {
+    const pct = Math.round(read*100/total);
+    if (read > 0 && pct === 0) return "<1%";
+    if (read < total && pct === 100) return ">99%";
+    return pct+"%";
+  }
+
+  chatFooter(t) {
+    const {agent,sample} = this.chat;
+    const name = {codex:"Codex",claude:"Claude",agy:"Agy"}[agent];
+    const row = h_flex().id("chat-cache").min_w(0).flex_1().justify_end().items_center()
+      .gap(7).overflow_hidden().text_size(12).text_color(t.muted);
+    if (!sample) return row.tooltip("No reliable cache reading for this conversation yet.")
+      .child(div().truncate().child(name+" cache "+(this.chat.pending ? "…" : "—")));
+    const clock = this.cacheText(sample,Date.now());
+    const estimate = clock.startsWith("~");
+    const urgent = estimate && Number(clock.slice(1).split(":")[0]) < 2;
+    const hit = this.cachePercent(sample);
+    const detail = sample.seconds
+      ? "Estimated "+(sample.seconds/60)+" min cache window. Actual cache lifetime can vary."
+      : "Time since the last reading. No cache lifetime was reported.";
+    return row.tooltip(name+" · Last request reused "+sample.read+" of "+sample.total+" input tokens.\n"+detail)
+      .child(div().truncate().child(name+" cache"))
+      .child(div().flex_none().text_color(urgent ? t.ansi3 : estimate ? t.ansi2 : t.muted).child(clock))
+      .child(div().flex_none().text_color(t.foreground).child("Hit "+hit))
+      .child(div().truncate().child(Number.isInteger(sample.context) ? "Ctx "+sample.context+"%"
+        : (sample.total < 1000 ? sample.total : Math.round(sample.total/1000)+"k")+" in"));
   }
 
   async load(cx) {
@@ -448,7 +557,8 @@ export default class Usage extends View {
   // On its own: one line across the bottom. Each service's name, plan, its headline
   // limit and when it resets; hover shows every limit.
   strip(t, cx) {
-    if (this.claudeChecked !== true) { this.claudeChecked = true; this.checkClaude(cx); }
+    if (!checking()) this.syncChat(cx, !!window()?.visible);
+    if (!checking() && this.claudeChecked !== true) { this.claudeChecked = true; this.checkClaude(cx); }
     const missingClaude = this.claudeHere && !this.claudeOurs && !this.services.some((s) => s.key === "claude");
     return h_flex().size_full().px(12).gap(18).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(12)
       .when(Boolean(this.services.length), (el) => el.child(
@@ -474,7 +584,8 @@ export default class Usage extends View {
         .text_color(t.accent).hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.setUpClaude(cx))
         .tooltip("Turns on Over9k's Claude Code status line, which shows a line under the prompt and saves the limits. Your own comes back when it's off.")
         .child(div().text_color(t.muted).child("Claude")).child("Show its limits")))
-      .when(!this.services.length && !missingClaude, (el) => el.child(div().text_color(t.dim).child("No usage yet: start Claude Code, Codex or Antigravity")));
+      .when(!this.services.length && !missingClaude, (el) => el.child(div().text_color(t.dim).child("No usage yet: start Claude Code, Codex or Antigravity")))
+      .when(!!this.chat, el=>el.child(this.chatFooter(t)));
   }
 
   // On the rail: a cell per service, its name small over its headline (the limit's
